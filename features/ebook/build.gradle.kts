@@ -25,7 +25,7 @@ dependencies {
   implementation(libs.commons.compress)
   implementation(libs.jna) { artifact { type = "aar" } }
   // Not on Maven Central. scripts/fetch_tts_libraries.sh downloads it and checks its SHA-256.
-  implementation(files("libs/sherpa-onnx-2.0.2.aar"))
+  implementation(files("libs/sherpa-onnx-1.13.8.aar"))
   implementation(libs.documentFile)
 
   testImplementation(libs.bundles.testing.jvm)

@@ -18,6 +18,8 @@ interface EbookGraph {
   val modelInstaller: voice.features.ebook.voices.ModelInstaller
   val savedVoices: voice.features.ebook.voices.SavedVoices
   val voicePreviewer: voice.features.ebook.voices.VoicePreviewer
+  val sampleCache: voice.features.ebook.voices.SampleCache
+  val folderImporter: FolderImporter
   val ebookPlayer: voice.core.playback.PlayerController
 
   @voice.core.data.store.InterfacePreferencesStore
@@ -42,6 +44,12 @@ interface EbookNavEntries {
   @IntoSet
   fun ebookDetailsEntry(): NavEntryProvider<*> = NavEntryProvider<Destination.EbookDetails> { key ->
     NavEntry(key) { EbookDetailsScreen(key.documentId) }
+  }
+
+  @Provides
+  @IntoSet
+  fun ebookEditEntry(): NavEntryProvider<*> = NavEntryProvider<Destination.EbookEdit> { key ->
+    NavEntry(key) { EbookEditScreen(key.documentId) }
   }
 
   @Provides

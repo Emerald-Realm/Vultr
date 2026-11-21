@@ -25,6 +25,10 @@ public data class SourceDocument(
   val chapterCount: Int,
   val sizeBytes: Long,
   val addedAt: Long,
+  @androidx.room.ColumnInfo(defaultValue = "NULL")
+  val description: String? = null,
+  @androidx.room.ColumnInfo(defaultValue = "NULL")
+  val year: Int? = null,
 )
 
 public object Libraries {

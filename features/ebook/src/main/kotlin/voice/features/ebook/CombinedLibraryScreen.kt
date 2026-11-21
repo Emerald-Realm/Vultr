@@ -71,7 +71,12 @@ private sealed interface LibraryItem {
     override val recency: Long get() = book.content.lastPlayedAt.toEpochMilliseconds()
   }
 
-  data class Reading(val document: SourceDocument, val progress: Float, override val recency: Long) : LibraryItem {
+  data class Reading(
+    val document: SourceDocument,
+    val progress: Float,
+    override val recency: Long,
+    val hasAudio: Boolean = false,
+  ) : LibraryItem {
     override val key: String get() = "e:${document.id}"
   }
 }
@@ -88,6 +93,7 @@ fun CombinedLibraryScreen() {
   val audiobooks by remember { graph.ebookBookRepository.flow() }.collectAsState(initial = emptyList())
   val documents by remember { graph.ebookRepository.documents(Libraries.EBOOK) }.collectAsState()
   val progress by remember { graph.ebookRepository.progress() }.collectAsState()
+  val conversions by remember { graph.audiobookConverter.allConversions() }.collectAsState(initial = emptyList())
   val prefs by remember { graph.ebookInterfacePreferences.data }.collectAsState(initial = voice.core.data.InterfacePreferences())
   var choosingLibrary by remember { mutableStateOf(false) }
   var actionsFor by remember { mutableStateOf<LibraryItem?>(null) }
@@ -132,11 +138,19 @@ fun CombinedLibraryScreen() {
     }
     HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
       val category = ReadingCategory.entries[page]
-      val items = remember(audiobooks, documents, progress, category) {
-        val audio = audiobooks.filter { it.readingCategory() == category }.map { LibraryItem.Audio(it) }
+      val items = remember(audiobooks, documents, progress, category, conversions) {
+        // An audiobook made from an e-book shows once, as the e-book with a headphones badge.
+        val shownDocuments = documents.orEmpty().map { it.id }.toSet()
+        val generated = conversions.filter { it.documentId in shownDocuments }.map { it.audiobookFolderUri }.toSet()
+        val audio = audiobooks.filter { it.id.value !in generated && it.readingCategory() == category }.map { LibraryItem.Audio(it) }
         val reading = documents.orEmpty().filter { progressById[it.id].category() == category }.map { document ->
           val readingProgress = progressById[document.id]
-          LibraryItem.Reading(document, readingProgress?.progress ?: 0f, readingProgress?.lastOpenedAt ?: document.addedAt)
+          LibraryItem.Reading(
+            document,
+            readingProgress?.progress ?: 0f,
+            readingProgress?.lastOpenedAt ?: document.addedAt,
+            hasAudio = conversions.any { it.documentId == document.id && it.status == "done" },
+          )
         }
         (audio + reading).sortedByDescending { it.recency }
       }
@@ -262,7 +276,11 @@ private fun MixedCover(
     }
     when (item) {
       is LibraryItem.Audio -> KindBadge(UiR.drawable.ic_mage_heaphone, "Audiobook", Modifier.align(Alignment.TopEnd).padding(6.dp))
-      is LibraryItem.Reading -> KindBadge(UiR.drawable.ic_mage_book_text, "E-book", Modifier.align(Alignment.TopEnd).padding(6.dp))
+      is LibraryItem.Reading -> KindBadge(
+        if (item.hasAudio) UiR.drawable.ic_mage_heaphone else UiR.drawable.ic_mage_book_text,
+        if (item.hasAudio) "E-book with audiobook" else "E-book",
+        Modifier.align(Alignment.TopEnd).padding(6.dp),
+      )
     }
   }
 }
@@ -293,8 +311,7 @@ private fun TileText(
   author?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = RavenTheme.colors.caption) }
 }
 
-/** Long-press actions in All Books, the same for audiobooks and e-books. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+/** Long-press actions in All Books, the same sheet as every library. */
 @Composable
 private fun ItemActionsSheet(
   item: LibraryItem,
@@ -302,57 +319,29 @@ private fun ItemActionsSheet(
 ) {
   val graph = remember { rootGraphAs<EbookGraph>() }
   val scope = rememberCoroutineScope()
-  androidx.compose.material3.ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    containerColor = RavenTheme.colors.bgMain,
-    contentColor = RavenTheme.colors.title,
-    sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
-  ) {
-    Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
-      Text(item.title, Modifier.padding(12.dp), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-      ActionRow(UiR.drawable.ic_mage_check_circle, "Mark as completed") {
-        onDismiss()
+  val actions = when (item) {
+    is LibraryItem.Audio -> listOf(
+      voice.core.ui.BookAction("Open Audiobook", UiR.drawable.ic_mage_heaphone) { graph.ebookNavigator.goTo(Destination.BookDetails(item.book.id)) },
+      voice.core.ui.BookActions.markNotStarted {
         scope.launch {
-          when (item) {
-            is LibraryItem.Audio -> graph.ebookBookRepository.updateBook(item.book.id) { content ->
-              val last = item.book.chapters.last()
-              content.copy(currentChapter = last.id, positionInChapter = last.duration)
-            }
-            is LibraryItem.Reading -> graph.ebookRepository.markProgress(item.document, finished = true)
-          }
+          graph.ebookBookRepository.updateBook(item.book.id) { it.copy(currentChapter = item.book.chapters.first().id, positionInChapter = 0L) }
         }
-      }
-      ActionRow(UiR.drawable.ic_mage_refresh, "Mark as not started") {
-        onDismiss()
+      },
+      voice.core.ui.BookActions.markCompleted {
         scope.launch {
-          when (item) {
-            is LibraryItem.Audio -> graph.ebookBookRepository.updateBook(item.book.id) { content ->
-              content.copy(currentChapter = item.book.chapters.first().id, positionInChapter = 0L)
-            }
-            is LibraryItem.Reading -> graph.ebookRepository.markProgress(item.document, finished = false)
-          }
+          val last = item.book.chapters.last()
+          graph.ebookBookRepository.updateBook(item.book.id) { it.copy(currentChapter = last.id, positionInChapter = last.duration) }
         }
-      }
-    }
+      },
+      voice.core.ui.BookActions.edit { graph.ebookNavigator.goTo(Destination.EditBook(item.book.id)) },
+    )
+    is LibraryItem.Reading -> listOf(
+      voice.core.ui.BookActions.read(started = item.progress > 0f) { graph.ebookNavigator.goTo(Destination.EbookReader(item.document.id)) },
+      voice.core.ui.BookActions.markNotStarted { scope.launch { graph.ebookRepository.markProgress(item.document, finished = false) } },
+      voice.core.ui.BookActions.markCompleted { scope.launch { graph.ebookRepository.markProgress(item.document, finished = true) } },
+      voice.core.ui.BookActions.edit { graph.ebookNavigator.goTo(Destination.EbookEdit(item.document.id)) },
+    )
   }
+  voice.core.ui.BookActionsSheet(item.title, actions, onDismiss)
 }
 
-@Composable
-private fun ActionRow(
-  icon: Int,
-  label: String,
-  onClick: () -> Unit,
-) {
-  Row(
-    Modifier
-      .fillMaxWidth()
-      .clip(RoundedCornerShape(12.dp))
-      .clickable(onClick = onClick)
-      .padding(horizontal = 12.dp, vertical = 14.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    MageIcon(icon, null, size = 22.dp)
-    Spacer(Modifier.width(16.dp))
-    Text(label, fontSize = 15.sp, color = RavenTheme.colors.title)
-  }
-}

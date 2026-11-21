@@ -31,6 +31,9 @@ interface Synthesizer : AutoCloseable {
   val maxChunkLength: Int
 
   suspend fun speak(text: String): FloatArray
+
+  /** Switches voice without reloading the model, where the engine allows it. */
+  fun useVoice(voiceId: String): Boolean = false
 }
 
 class VoiceUnavailableException(message: String) : Exception(message)
@@ -59,8 +62,13 @@ class SynthesizerFactory(
 private class KokoroSynthesizer(
   context: Context,
   model: File,
-  private val voiceId: String,
+  private var voiceId: String,
 ) : Synthesizer {
+
+  override fun useVoice(voiceId: String): Boolean {
+    this.voiceId = voiceId
+    return true
+  }
 
   private val engine: KokoroTts = KokoroTts.create(
     TextToSpeechOptions(
@@ -100,12 +108,21 @@ private class PiperSynthesizer(dir: File) : Synthesizer {
   override val sampleRate: Int = tts.sampleRate()
   override val maxChunkLength: Int = 600
 
-  override suspend fun speak(text: String): FloatArray = tts.generate(text, 0, 1f).samples
+  override suspend fun speak(text: String): FloatArray {
+    val samples = tts.generate(text, 0, 1f).samples
+    check(samples.isNotEmpty()) { "Piper could not turn this text into speech." }
+    return samples
+  }
 
   override fun close() = tts.release()
 }
 
 private class PhononSynthesizer private constructor(private val tts: PhononTTS) : Synthesizer {
+
+  override fun useVoice(voiceId: String): Boolean {
+    tts.setVoice(voiceId)
+    return true
+  }
   override val sampleRate: Int = 24_000
   override val maxChunkLength: Int = 500
 
@@ -115,8 +132,10 @@ private class PhononSynthesizer private constructor(private val tts: PhononTTS) 
       pieces += pcm
       true
     }
-    check(result.samples >= 0)
-    return concat(pieces)
+    val audio = concat(pieces)
+    // Say exactly what went wrong instead of a generic "no audio" later on.
+    check(audio.isNotEmpty()) { "Phonon returned no audio (reported ${result.samples} samples in ${result.frames} frames)." }
+    return audio
   }
 
   override fun close() = tts.close()
