@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -54,14 +56,10 @@ internal fun ReaderSettingsSheet(
         .padding(bottom = 24.dp),
     ) {
       Text("Reading settings", style = MaterialTheme.typography.titleLarge)
+      Spacer(Modifier.height(8.dp))
       Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
           Text("Only for this book", color = RavenTheme.colors.title)
-          Text(
-            if (state.bookOnly) "Other books keep your default settings." else "Changes apply to every book that has no own settings.",
-            fontSize = 12.sp,
-            color = RavenTheme.colors.caption,
-          )
         }
         Switch(checked = state.bookOnly, onCheckedChange = { onChange(settings, it) })
       }
@@ -77,17 +75,19 @@ internal fun ReaderSettingsSheet(
         SliderRow("Paragraph spacing", "%.1f".format(settings.paragraphSpacingEm), settings.paragraphSpacingEm, 0f..2f) { value ->
           update { it.copy(paragraphSpacingEm = (value * 10).roundToInt() / 10f) }
         }
-        SliderRow("Left margin", "${settings.marginLeftDp}", settings.marginLeftDp.toFloat(), 0f..72f) { value -> update { it.copy(marginLeftDp = value.roundToInt()) } }
-        SliderRow("Right margin", "${settings.marginRightDp}", settings.marginRightDp.toFloat(), 0f..72f) { value -> update { it.copy(marginRightDp = value.roundToInt()) } }
-        SliderRow("Top margin", "${settings.marginTopDp}", settings.marginTopDp.toFloat(), 0f..96f) { value -> update { it.copy(marginTopDp = value.roundToInt()) } }
-        SliderRow("Bottom margin", "${settings.marginBottomDp}", settings.marginBottomDp.toFloat(), 0f..96f) { value -> update { it.copy(marginBottomDp = value.roundToInt()) } }
+        SliderRow("Horizontal padding", "${settings.horizontalPaddingDp}", settings.horizontalPaddingDp.toFloat(), 0f..72f) { value ->
+          update { it.copy(horizontalPaddingDp = value.roundToInt()) }
+        }
+        SliderRow("Vertical padding", "${settings.verticalPaddingDp}", settings.verticalPaddingDp.toFloat(), 0f..96f) { value ->
+          update { it.copy(verticalPaddingDp = value.roundToInt()) }
+        }
         Label("Alignment")
         Chips(ReaderAlignment.entries, settings.alignment, { it.label }) { alignment -> update { it.copy(alignment = alignment) } }
         Label("Layout")
         Chips(ReaderLayout.entries, settings.layout, { it.label }) { layout -> update { it.copy(layout = layout) } }
       } else {
         Text(
-          "A PDF page has a fixed layout. Switch to Text mode to change the font, spacing, and margins.",
+          "Switch to Text mode to change type and spacing.",
           Modifier.padding(top = 12.dp),
           fontSize = 13.sp,
           color = RavenTheme.colors.caption,

@@ -29,7 +29,7 @@ Raven can turn a book you imported into an audiobook, using a voice installed on
 - the audio copy is for your own private, personal use;
 - you will not share, sell, publish, or upload the audio copy, unless the rights holder allows it.
 
-Copyright law differs between countries, and some books forbid audio copies even for personal use. Check the terms of your book if you are unsure. The voice you choose is provided by your phone's text-to-speech engine, and its maker's license terms also apply.
+Copyright law differs between countries, and some books forbid audio copies even for personal use. Check the terms of your book if you are unsure. Downloadable voices come under their publishers' licences: Kokoro 82M and Phonon 31M under Apache 2.0, and Piper Lessac under MIT with espeak-ng data under GPL-3.0. Phone voices come under the licence of your phone's speech engine.
 
 ## Protected books
 

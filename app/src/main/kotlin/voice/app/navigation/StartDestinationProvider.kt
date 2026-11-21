@@ -45,10 +45,10 @@ class StartDestinationProvider(
         return listOf(Destination.BookOverview, Destination.Playback(bookId))
       }
     }
-    return if (ebookPreferences.homeLibrary() == voice.core.data.ebook.Libraries.EBOOK) {
-      listOf(Destination.BookOverview, Destination.EbookLibrary)
-    } else {
-      listOf(Destination.BookOverview)
+    return when (ebookPreferences.homeLibrary()) {
+      voice.core.data.ebook.Libraries.EBOOK -> listOf(Destination.BookOverview, Destination.EbookLibrary)
+      voice.features.ebook.TOGETHER -> listOf(Destination.BookOverview, Destination.CombinedLibrary)
+      else -> listOf(Destination.BookOverview)
     }
   }
 

@@ -338,10 +338,7 @@ internal fun BookOverview(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             if (viewState.interfacePreferences.mode == voice.core.data.InterfaceMode.DEFAULT && !viewState.searchActive) {
-                Column {
-                    DefaultLibraryHeader(viewState.interfacePreferences, onSortChange, onProfileClick, viewState.readerLevel, viewState.readerBadge, viewState.readerBadgeEarned)
-                    voice.features.ebook.EbookShelfIfTogether()
-                }
+                DefaultLibraryHeader(viewState.interfacePreferences, onSortChange, onProfileClick, viewState.readerLevel, viewState.readerBadge, viewState.readerBadgeEarned)
             } else {
                 BookOverviewTopBar(
                     viewState = viewState,

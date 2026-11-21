@@ -84,7 +84,7 @@ class MainActivity : AppCompatActivity() {
                 val dockVisible =
                     interfacePrefs?.mode == voice.core.data.InterfaceMode.DEFAULT &&
                         backStack.lastOrNull() in
-                        listOf(Destination.BookOverview, Destination.EbookLibrary, Destination.Profile, Destination.Settings, Destination.LibrarySearch)
+                        listOf(Destination.BookOverview, Destination.EbookLibrary, Destination.CombinedLibrary, Destination.Profile, Destination.Settings, Destination.LibrarySearch)
                 androidx.compose.foundation.layout.Column(
                     Modifier.fillMaxSize().background(RavenTheme.colors.bgMain).then(if (dockVisible) Modifier.imePadding() else Modifier),
                 ) {

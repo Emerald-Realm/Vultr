@@ -6,6 +6,9 @@ package voice.features.ebook
  */
 internal object ReaderHtml {
 
+  private const val TOP_BAR_PX = 64
+  private const val BOTTOM_BAR_PX = 88
+
   fun wrap(
     chapterHtml: String,
     settings: ReadingSettings,
@@ -34,10 +37,15 @@ internal object ReaderHtml {
     settings: ReadingSettings,
     theme: ReaderTheme,
   ): String {
+    // In scroll mode the reader's top and bottom bars float over the page, so the text starts
+    // below the top bar and can scroll fully above the bottom bar.
+    val scrolling = settings.layout == ReaderLayout.Scroll
+    val topInset = if (scrolling) TOP_BAR_PX else 0
+    val bottomInset = if (scrolling) BOTTOM_BAR_PX else 0
     val font = if (settings.fontFamily == ReaderFont.Original) "" else "font-family: ${settings.fontFamily.css} !important;"
     val paged = settings.layout == ReaderLayout.Paged
     // Column width plus gap equals the screen width, so one page turn is one screen.
-    val horizontal = settings.marginLeftDp + settings.marginRightDp
+    val horizontal = settings.horizontalPaddingDp * 2
     return """
       html { background: ${theme.background} !important; }
       html, body { margin: 0 !important; padding: 0 !important; }
@@ -46,7 +54,7 @@ internal object ReaderHtml {
         color: ${theme.text} !important;
         font-size: ${settings.fontSizeSp}px !important;
         line-height: ${settings.lineHeight} !important;
-        padding: ${settings.marginTopDp}px ${settings.marginRightDp}px ${settings.marginBottomDp}px ${settings.marginLeftDp}px !important;
+        padding: ${settings.verticalPaddingDp + topInset}px ${settings.horizontalPaddingDp}px ${settings.verticalPaddingDp + bottomInset}px ${settings.horizontalPaddingDp}px !important;
         box-sizing: border-box !important;
         overflow-wrap: break-word;
         ${if (paged) "height: 100vh !important; column-width: calc(100vw - ${horizontal}px); column-gap: ${horizontal}px; column-fill: auto; overflow: hidden;" else ""}

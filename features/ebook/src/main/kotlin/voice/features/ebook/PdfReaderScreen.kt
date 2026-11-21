@@ -58,6 +58,7 @@ import voice.core.common.rootGraphAs
 import voice.core.data.ebook.ReadingProgress
 import voice.core.data.ebook.SourceDocument
 import voice.core.ui.RavenTheme
+import voice.core.ui.R as UiR
 
 private const val MODE_ORIGINAL = "original"
 private const val MODE_TEXT = "text"
@@ -144,17 +145,17 @@ internal fun PdfReaderScreen(document: SourceDocument) {
   Column(Modifier.fillMaxSize().background(RavenTheme.colors.bgMain)) {
     Surface(color = RavenTheme.colors.bgMain) {
       Row(Modifier.statusBarsPadding().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = { graph.ebookNavigator.goBack() }) { Text("‹ Back") }
+        IconAction(UiR.drawable.ic_mage_arrow_left, "Back") { graph.ebookNavigator.goBack() }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           FilterChip(selected = mode == MODE_ORIGINAL, onClick = { mode = MODE_ORIGINAL }, label = { Text("Original") })
           FilterChip(selected = mode == MODE_TEXT, onClick = { mode = MODE_TEXT }, label = { Text("Text") })
         }
-        if (mode == MODE_TEXT) TextButton(onClick = { showSettings = true }) { Text("Aa") }
+        if (mode == MODE_TEXT) IconAction(UiR.drawable.ic_mage_settings, "Reading settings") { showSettings = true }
       }
     }
     val current = handle
     when {
-      current == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Opening…") }
+      current == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator() }
       mode == MODE_ORIGINAL -> {
         val widthPx = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
         val transform = rememberTransformableState { _: androidx.compose.ui.geometry.Offset, zoom: Float, _: androidx.compose.ui.geometry.Offset, _: Float -> scale = (scale * zoom).coerceIn(1f, 4f) }

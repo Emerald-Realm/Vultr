@@ -16,6 +16,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -48,6 +50,13 @@ fun LibraryChooserSheet(
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Text("My Library", Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+      val mode by graph.ebookPreferences.libraryMode.collectAsState()
+      if (mode == LibraryMode.Together) {
+        LibraryOption("All books", "Audiobooks and e-books together", current == TOGETHER) {
+          onDismiss()
+          if (current != TOGETHER) graph.ebookNavigator.goTo(Destination.CombinedLibrary)
+        }
+      }
       LibraryOption("Audiobook Library", "Books you listen to", current == Libraries.AUDIOBOOK) {
         graph.ebookPreferences.setLastLibrary(Libraries.AUDIOBOOK)
         onDismiss()

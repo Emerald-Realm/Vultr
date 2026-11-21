@@ -92,6 +92,11 @@ android {
       isMinifyEnabled = false
       applicationIdSuffix = ".debug"
       versionNameSuffix = "-debug"
+      // The voice runtimes ship native code for four CPU types. A test APK for a phone needs
+      // only one; Play splits release bundles per CPU type on its own.
+      ndk {
+        abiFilters += listOf("arm64-v8a")
+      }
     }
     all {
       setProguardFiles(

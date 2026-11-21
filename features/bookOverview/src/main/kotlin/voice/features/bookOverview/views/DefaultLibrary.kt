@@ -54,12 +54,14 @@ internal fun DefaultLibraryHeader(
         voice.features.ebook.LibraryChooserSheet(voice.core.data.ebook.Libraries.AUDIOBOOK) { choosingLibrary = false }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            "My Library ▾",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f).clickable(onClickLabel = "Choose library") { choosingLibrary = true },
-        )
+        Row(
+            Modifier.weight(1f).clickable(onClickLabel = "Choose library") { choosingLibrary = true },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("My Library", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.width(4.dp))
+            Icon(painterResource(UiR.drawable.ic_mage_chevron_down), null, Modifier.size(20.dp), tint = RavenTheme.colors.title)
+        }
         IconButton(onClick = { sorting = true }, modifier = Modifier.size(40.dp)) {
             DesignIcon("library_fluent_arrow_sort24_regular", "Sort", Modifier.size(24.dp), RavenTheme.colors.title)
         }
