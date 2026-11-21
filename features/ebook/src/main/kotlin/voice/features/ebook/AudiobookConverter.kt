@@ -1,31 +1,39 @@
 package voice.features.ebook
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.pdf.PdfRenderer
-import android.media.MediaCodec
-import android.media.MediaCodecInfo
-import android.media.MediaFormat
-import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
-import android.os.Bundle
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
-import android.speech.tts.Voice
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import voice.core.data.ebook.AudiobookConversion
 import voice.core.data.ebook.EbookDao
 import voice.core.data.ebook.Libraries
@@ -35,18 +43,15 @@ import voice.core.data.folders.AudiobookFolders
 import voice.core.data.folders.FolderType
 import voice.core.logging.api.Logger
 import voice.core.scanner.MediaScanTrigger
+import voice.features.ebook.voices.SavedVoice
+import voice.features.ebook.voices.Synthesizer
+import voice.features.ebook.voices.SynthesizerFactory
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.UUID
 import kotlin.coroutines.coroutineContext
-import kotlin.coroutines.resume
-
-data class ReaderVoice(
-  val name: String,
-  val label: String,
-)
+import kotlin.math.roundToInt
 
 sealed interface ConversionState {
   data object Idle : ConversionState
@@ -55,6 +60,8 @@ sealed interface ConversionState {
     val chapter: Int,
     val totalChapters: Int,
     val chapterTitle: String,
+    /** Progress inside the current chapter, 0 to 1. */
+    val chapterProgress: Float,
   ) : ConversionState
 
   data class Done(val audiobookFolderUri: String) : ConversionState
@@ -62,9 +69,17 @@ sealed interface ConversionState {
   data class Failed(val message: String) : ConversionState
 }
 
+/** One spoken piece of a chapter, for read-along. */
+@Serializable
+data class SpokenSegment(
+  val startMs: Long,
+  val endMs: Long,
+  val text: String,
+)
+
 /**
- * Makes an audiobook from a document with the device's own text-to-speech voices. Voices that
- * need a network connection are left out, so the text stays on the device.
+ * Makes one audiobook per book. Each chapter the listener converts is added to that audiobook,
+ * in book order; converting a chapter again replaces it. The text never leaves the phone.
  */
 @SingleIn(AppScope::class)
 @Inject
@@ -74,14 +89,17 @@ class AudiobookConverter(
   private val dao: EbookDao,
   private val audiobookFolders: AudiobookFolders,
   private val mediaScanTrigger: MediaScanTrigger,
+  private val synthesizerFactory: SynthesizerFactory,
 ) {
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   private val states = mutableMapOf<String, MutableStateFlow<ConversionState>>()
   private val jobs = mutableMapOf<String, Job>()
-  private var sampleEngine: TextToSpeech? = null
+  private val json = Json { ignoreUnknownKeys = true }
 
-  fun allConversions(): kotlinx.coroutines.flow.Flow<List<AudiobookConversion>> = dao.allConversions()
+  val libraryRoot: File get() = File(context.filesDir, "generated-audiobooks")
+
+  fun allConversions(): Flow<List<AudiobookConversion>> = dao.allConversions()
 
   fun state(documentId: String): StateFlow<ConversionState> = synchronized(states) {
     states.getOrPut(documentId) { MutableStateFlow(ConversionState.Idle) }
@@ -89,29 +107,35 @@ class AudiobookConverter(
 
   private fun mutableState(documentId: String) = state(documentId) as MutableStateFlow<ConversionState>
 
-  suspend fun voices(): List<ReaderVoice> = withEngine { engine ->
-    engine.voices.orEmpty()
-      .filter { !it.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty() }
-      .sortedWith(compareBy({ it.locale.displayName }, { it.quality * -1 }))
-      .map { ReaderVoice(it.name, "${it.locale.displayName} · ${qualityLabel(it)}") }
-  }
-
   suspend fun chapterTitles(document: SourceDocument): List<String> = chapterTexts(document, titlesOnly = true).map { it.first }
 
-  fun playSample(voiceName: String?) {
-    sampleEngine?.shutdown()
-    sampleEngine = TextToSpeech(context) { status ->
-      val engine = sampleEngine ?: return@TextToSpeech
-      if (status == TextToSpeech.SUCCESS) {
-        engine.voices?.firstOrNull { it.name == voiceName }?.let { engine.voice = it }
-        engine.speak("This is how your audiobook will sound with this voice.", TextToSpeech.QUEUE_FLUSH, null, "sample")
-      }
-    }
-  }
+  /** Text of one chapter, for a preview with the listener's own book. */
+  suspend fun chapterText(
+    document: SourceDocument,
+    index: Int,
+  ): String = chapterTexts(document, titlesOnly = false).getOrNull(index)?.second.orEmpty()
 
-  fun stopSample() {
-    sampleEngine?.stop()
-  }
+  /** Chapter indexes that already have audio, read from the audiobook folder. */
+  fun convertedChapters(document: SourceDocument): Set<Int> = audiobookFolder(document)?.listFiles().orEmpty()
+    .mapNotNull { file -> file.name.takeIf { it.endsWith(".m4a") }?.take(3)?.toIntOrNull()?.minus(1) }
+    .toSet()
+
+  /** The folder of this book's audiobook, or null before the first chapter is made. */
+  fun audiobookFolder(document: SourceDocument): File? = folderFor(document).takeIf { it.isDirectory }
+
+  fun audiobookFolderUri(document: SourceDocument): String? = audiobookFolder(document)?.let { Uri.fromFile(it).toString() }
+
+  fun chapterAudio(
+    document: SourceDocument,
+    index: Int,
+  ): File? = audiobookFolder(document)?.listFiles()?.firstOrNull { it.name.startsWith("%03d ".format(index + 1)) && it.name.endsWith(".m4a") }
+
+  fun segments(
+    document: SourceDocument,
+    index: Int,
+  ): List<SpokenSegment> = segmentsFile(document, index).takeIf { it.exists() }
+    ?.let { runCatching { json.decodeFromString(ListSerializer(SpokenSegment.serializer()), it.readText()) }.getOrNull() }
+    .orEmpty()
 
   fun cancel(documentId: String) {
     jobs.remove(documentId)?.cancel()
@@ -120,60 +144,155 @@ class AudiobookConverter(
 
   fun convert(
     document: SourceDocument,
-    chapterIndices: List<Int>?,
-    voiceName: String?,
+    chapterIndices: List<Int>,
+    voice: SavedVoice,
   ) {
     jobs[document.id]?.cancel()
     jobs[document.id] = scope.launch {
-      val conversionId = UUID.randomUUID().toString()
-      val folder = File(context.filesDir, "generated-audiobooks/${safeName(document.title)}-${conversionId.take(8)}").apply { mkdirs() }
-      val folderUri = Uri.fromFile(folder).toString()
       try {
-        val chapters = chapterTexts(document, titlesOnly = false)
-          .withIndex()
-          .filter { chapterIndices == null || it.index in chapterIndices }
-          .map { it.value }
-          .filter { it.second.isNotBlank() }
-        require(chapters.isNotEmpty()) { "The selected chapters have no text to read." }
-        var conversion = AudiobookConversion(
-          id = conversionId,
+        val all = chapterTexts(document, titlesOnly = false)
+        val chapters = chapterIndices.sorted().mapNotNull { index -> all.getOrNull(index)?.let { index to it } }
+          .filter { (_, chapter) -> chapter.second.isNotBlank() }
+        require(chapters.isNotEmpty()) { "The chosen chapters have no text to read." }
+        val folder = folderFor(document).apply { mkdirs() }
+        writeSquareCover(document, File(folder, "cover.jpg"))
+        val existing = dao.conversion(document.id)
+        var record = AudiobookConversion(
+          id = document.id,
           documentId = document.id,
-          audiobookFolderUri = folderUri,
-          chapterIndices = chapterIndices?.joinToString(",") ?: "all",
-          voiceName = voiceName,
+          audiobookFolderUri = Uri.fromFile(folder).toString(),
+          chapterIndices = ((existing?.chapterIndices?.split(',')?.mapNotNull { it.toIntOrNull() } ?: emptyList()) + chapterIndices)
+            .distinct().sorted().joinToString(","),
+          voiceName = voice.key,
           status = "running",
           completedChapters = 0,
           totalChapters = chapters.size,
-          createdAt = System.currentTimeMillis(),
+          createdAt = existing?.createdAt ?: System.currentTimeMillis(),
         )
-        dao.putConversion(conversion)
-        document.coverPath?.let { File(it) }?.takeIf { it.exists() }?.copyTo(File(folder, "cover.jpg"), overwrite = true)
-        withEngine { engine ->
-          engine.voices?.firstOrNull { it.name == voiceName }?.let { engine.voice = it }
-          chapters.forEachIndexed { index, (title, text) ->
+        dao.putConversion(record)
+        synthesizerFactory.open(voice).use { synthesizer ->
+          chapters.forEachIndexed { position, (index, chapter) ->
             coroutineContext.ensureActive()
-            mutableState(document.id).value = ConversionState.Running(index + 1, chapters.size, title)
-            val output = File(folder, "%03d - %s.m4a".format(index + 1, safeName(title)))
-            synthesizeChapter(engine, text, output)
-            conversion = conversion.copy(completedChapters = index + 1)
-            dao.putConversion(conversion)
+            val (title, text) = chapter
+            mutableState(document.id).value = ConversionState.Running(position + 1, chapters.size, title, 0f)
+            folder.listFiles()?.filter { it.name.startsWith("%03d ".format(index + 1)) }?.forEach { it.delete() }
+            val output = File(folder, "%03d %s.m4a".format(index + 1, safeName(title)))
+            val segments = recordChapter(synthesizer, text, output) { progress ->
+              mutableState(document.id).value = ConversionState.Running(position + 1, chapters.size, title, progress)
+            }
+            segmentsFile(document, index).apply { parentFile?.mkdirs() }
+              .writeText(json.encodeToString(ListSerializer(SpokenSegment.serializer()), segments))
+            record = record.copy(completedChapters = position + 1)
+            dao.putConversion(record)
           }
         }
-        dao.putConversion(conversion.copy(status = "done"))
+        dao.putConversion(record.copy(status = "done"))
         dao.putMembership(LibraryMembership(document.id, Libraries.AUDIOBOOK, System.currentTimeMillis()))
-        audiobookFolders.add(Uri.fromFile(folder), FolderType.SingleFolder)
-        mediaScanTrigger.scan()
-        mutableState(document.id).value = ConversionState.Done(folderUri)
+        registerLibraryRoot()
+        mediaScanTrigger.scan(restartIfScanning = true)
+        mutableState(document.id).value = ConversionState.Done(Uri.fromFile(folder).toString())
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
       } catch (e: Exception) {
-        if (e is kotlinx.coroutines.CancellationException) {
-          folder.deleteRecursively()
-          throw e
-        }
         Logger.w(e, "Audiobook conversion failed")
-        mutableState(document.id).value = ConversionState.Failed(e.message ?: "Conversion failed")
+        mutableState(document.id).value = ConversionState.Failed(e.message ?: "Making the audiobook failed.")
       }
     }
   }
+
+  /**
+   * Generated audiobooks live in one app folder, added to the library once as a root, so every
+   * new book appears with the next scan. Waits until the folder list includes it, because
+   * saving the folder finishes in the background.
+   */
+  private suspend fun registerLibraryRoot() {
+    val root = Uri.fromFile(libraryRoot.apply { mkdirs() })
+    fun registered(map: Map<FolderType, List<voice.core.data.folders.DocumentFileWithUri>>) = map[FolderType.Root].orEmpty().any { it.uri == root }
+    if (registered(audiobookFolders.all().first())) return
+    audiobookFolders.add(root, FolderType.Root)
+    repeat(50) {
+      if (registered(audiobookFolders.all().first())) return
+      delay(100)
+    }
+  }
+
+  private suspend fun recordChapter(
+    synthesizer: Synthesizer,
+    text: String,
+    output: File,
+    onProgress: (Float) -> Unit,
+  ): List<SpokenSegment> {
+    val pcm = File(context.cacheDir, "tts/chapter.pcm").apply { parentFile?.mkdirs() }
+    val segments = mutableListOf<SpokenSegment>()
+    val chunks = speechChunks(text, synthesizer.maxChunkLength)
+    var writtenSamples = 0L
+    RandomAccessFile(pcm, "rw").use { out ->
+      out.setLength(0)
+      chunks.forEachIndexed { index, chunk ->
+        coroutineContext.ensureActive()
+        val samples = synthesizer.speak(chunk)
+        val startMs = writtenSamples * 1000 / synthesizer.sampleRate
+        val bytes = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+        samples.forEach { bytes.putShort((it.coerceIn(-1f, 1f) * 32767).roundToInt().toShort()) }
+        out.write(bytes.array())
+        writtenSamples += samples.size
+        segments += SpokenSegment(startMs, writtenSamples * 1000 / synthesizer.sampleRate, chunk)
+        onProgress((index + 1f) / chunks.size)
+      }
+    }
+    require(writtenSamples > 0) { "The voice produced no audio." }
+    AacEncoder.encode(pcm, synthesizer.sampleRate, 1, output)
+    pcm.delete()
+    return segments
+  }
+
+  /** Audiobook art is square. The book's portrait cover sits on a blurred copy of itself. */
+  private fun writeSquareCover(
+    document: SourceDocument,
+    target: File,
+  ) {
+    val size = 1000
+    val square = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(square)
+    val cover = document.coverPath?.let { BitmapFactory.decodeFile(it) }
+    if (cover != null) {
+      val small = Bitmap.createScaledBitmap(cover, 24, 24, true)
+      canvas.drawBitmap(small, null, Rect(0, 0, size, size), Paint(Paint.FILTER_BITMAP_FLAG))
+      canvas.drawColor(Color.argb(70, 0, 0, 0))
+      val scale = minOf(size * 0.86f / cover.height, size * 0.86f / cover.width)
+      val width = cover.width * scale
+      val height = cover.height * scale
+      val left = (size - width) / 2
+      val top = (size - height) / 2
+      canvas.drawBitmap(cover, null, RectF(left, top, left + width, top + height), Paint(Paint.FILTER_BITMAP_FLAG))
+    } else {
+      val paint = Paint().apply {
+        shader = LinearGradient(0f, 0f, 0f, size.toFloat(), Color.rgb(61, 90, 128), Color.rgb(41, 50, 65), Shader.TileMode.CLAMP)
+      }
+      canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), paint)
+      val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 72f
+        isFakeBoldText = true
+      }
+      val layout = StaticLayout.Builder.obtain(document.title, 0, document.title.length, textPaint, size - 160)
+        .setAlignment(Layout.Alignment.ALIGN_CENTER)
+        .setMaxLines(6)
+        .build()
+      canvas.translate(80f, (size - layout.height) / 2f)
+      layout.draw(canvas)
+    }
+    target.outputStream().use { square.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+    square.recycle()
+  }
+
+  private fun folderFor(document: SourceDocument): File =
+    File(libraryRoot, "%s [%s]".format(safeName(document.title), document.id.take(6)))
+
+  private fun segmentsFile(
+    document: SourceDocument,
+    index: Int,
+  ): File = File(context.filesDir, "read-along/${document.id}/$index.json")
 
   /** Chapter titles and plain text, in reading order. PDF pages are grouped ten to a section. */
   private suspend fun chapterTexts(
@@ -211,85 +330,6 @@ class AudiobookConverter(
     return renderer.openPage(index).use { page -> page.textContents.joinToString("\n") { it.text } }
   }
 
-  private suspend fun synthesizeChapter(
-    engine: TextToSpeech,
-    text: String,
-    output: File,
-  ) {
-    val temp = File(context.cacheDir, "tts").apply { mkdirs() }
-    val pcm = File(temp, "chapter.pcm")
-    var sampleRate = 0
-    var channels = 1
-    RandomAccessFile(pcm, "rw").use { pcmOut ->
-      pcmOut.setLength(0)
-      speechChunks(text, TextToSpeech.getMaxSpeechInputLength() - 100).forEachIndexed { index, chunk ->
-        coroutineContext.ensureActive()
-        val wav = File(temp, "chunk.wav")
-        synthesize(engine, chunk, wav, "chunk-$index")
-        val audio = Wav.read(wav) ?: return@forEachIndexed
-        sampleRate = audio.sampleRate
-        channels = audio.channels
-        pcmOut.write(audio.data)
-      }
-    }
-    require(sampleRate > 0) { "The voice produced no audio." }
-    AacEncoder.encode(pcm, sampleRate, channels, output)
-    pcm.delete()
-  }
-
-  private suspend fun synthesize(
-    engine: TextToSpeech,
-    text: String,
-    file: File,
-    utteranceId: String,
-  ) {
-    val done = CompletableDeferred<Boolean>()
-    engine.setOnUtteranceProgressListener(
-      object : UtteranceProgressListener() {
-        override fun onStart(utteranceId: String?) = Unit
-
-        override fun onDone(id: String?) {
-          if (id == utteranceId) done.complete(true)
-        }
-
-        @Deprecated("Deprecated in Java")
-        override fun onError(id: String?) {
-          if (id == utteranceId) done.complete(false)
-        }
-
-        override fun onError(
-          id: String?,
-          errorCode: Int,
-        ) {
-          if (id == utteranceId) done.complete(false)
-        }
-      },
-    )
-    val result = engine.synthesizeToFile(text, Bundle(), file, utteranceId)
-    require(result == TextToSpeech.SUCCESS) { "The voice could not start." }
-    require(done.await()) { "The voice stopped with an error." }
-  }
-
-  private suspend fun <T> withEngine(block: suspend (TextToSpeech) -> T): T {
-    var engine: TextToSpeech? = null
-    val ready = suspendCancellableCoroutine { continuation ->
-      engine = TextToSpeech(context) { status -> continuation.resume(status == TextToSpeech.SUCCESS) }
-    }
-    val created = engine!!
-    try {
-      require(ready) { "No text-to-speech engine is available on this device." }
-      return block(created)
-    } finally {
-      created.shutdown()
-    }
-  }
-
-  private fun qualityLabel(voice: Voice): String = when {
-    voice.quality >= Voice.QUALITY_VERY_HIGH -> "Very high quality"
-    voice.quality >= Voice.QUALITY_HIGH -> "High quality"
-    else -> "Standard"
-  }
-
   private fun safeName(text: String): String = text.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().take(60).ifBlank { "Book" }
 
   internal companion object {
@@ -323,108 +363,6 @@ class AudiobookConverter(
       }
       if (current.isNotBlank()) chunks += current.toString().trim()
       return chunks.filter { it.isNotBlank() }
-    }
-  }
-}
-
-internal class Wav(
-  val sampleRate: Int,
-  val channels: Int,
-  val data: ByteArray,
-) {
-  companion object {
-    fun read(file: File): Wav? {
-      val bytes = file.readBytes()
-      if (bytes.size < 44 || String(bytes, 0, 4) != "RIFF") return null
-      val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-      var position = 12
-      var sampleRate = 0
-      var channels = 1
-      while (position + 8 <= bytes.size) {
-        val id = String(bytes, position, 4)
-        val size = buffer.getInt(position + 4)
-        val body = position + 8
-        when (id) {
-          "fmt " -> {
-            channels = buffer.getShort(body + 2).toInt()
-            sampleRate = buffer.getInt(body + 4)
-          }
-          "data" -> {
-            val end = minOf(body + size.coerceAtLeast(0), bytes.size)
-            return Wav(sampleRate, channels, bytes.copyOfRange(body, end))
-          }
-        }
-        position = body + size + (size and 1)
-      }
-      return null
-    }
-  }
-}
-
-internal object AacEncoder {
-  fun encode(
-    pcm: File,
-    sampleRate: Int,
-    channels: Int,
-    output: File,
-  ) {
-    val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, channels).apply {
-      setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-      setInteger(MediaFormat.KEY_BIT_RATE, 64_000)
-      setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16 * 1024)
-    }
-    val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
-    codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-    codec.start()
-    val muxer = MediaMuxer(output.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-    var track = -1
-    val info = MediaCodec.BufferInfo()
-    val bytesPerSecond = sampleRate * channels * 2L
-    try {
-      pcm.inputStream().buffered().use { input ->
-        var inputDone = false
-        var outputDone = false
-        var consumed = 0L
-        val chunk = ByteArray(8 * 1024)
-        while (!outputDone) {
-          if (!inputDone) {
-            val index = codec.dequeueInputBuffer(10_000)
-            if (index >= 0) {
-              val buffer = codec.getInputBuffer(index)!!
-              buffer.clear()
-              val read = input.read(chunk, 0, minOf(chunk.size, buffer.remaining()))
-              val timeUs = consumed * 1_000_000 / bytesPerSecond
-              if (read <= 0) {
-                codec.queueInputBuffer(index, 0, 0, timeUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                inputDone = true
-              } else {
-                buffer.put(chunk, 0, read)
-                codec.queueInputBuffer(index, 0, read, timeUs, 0)
-                consumed += read
-              }
-            }
-          }
-          val outIndex = codec.dequeueOutputBuffer(info, 10_000)
-          when {
-            outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-              track = muxer.addTrack(codec.outputFormat)
-              muxer.start()
-            }
-            outIndex >= 0 -> {
-              val encoded = codec.getOutputBuffer(outIndex)!!
-              if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) info.size = 0
-              if (info.size > 0 && track >= 0) muxer.writeSampleData(track, encoded, info)
-              codec.releaseOutputBuffer(outIndex, false)
-              if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
-            }
-          }
-        }
-      }
-    } finally {
-      codec.stop()
-      codec.release()
-      if (track >= 0) muxer.stop()
-      muxer.release()
     }
   }
 }

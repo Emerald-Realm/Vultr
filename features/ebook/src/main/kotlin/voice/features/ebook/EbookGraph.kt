@@ -15,6 +15,9 @@ interface EbookGraph {
   val ebookPreferences: EbookPreferences
   val audiobookConverter: AudiobookConverter
   val ebookNavigator: Navigator
+  val modelInstaller: voice.features.ebook.voices.ModelInstaller
+  val savedVoices: voice.features.ebook.voices.SavedVoices
+  val voicePreviewer: voice.features.ebook.voices.VoicePreviewer
 }
 
 @ContributesTo(AppScope::class)
@@ -30,6 +33,12 @@ interface EbookNavEntries {
   @IntoSet
   fun ebookReaderEntry(): NavEntryProvider<*> = NavEntryProvider<Destination.EbookReader> { key ->
     NavEntry(key) { EbookReaderScreen(key.documentId) }
+  }
+
+  @Provides
+  @IntoSet
+  fun voicesEntry(): NavEntryProvider<*> = NavEntryProvider<Destination.Voices> { key ->
+    NavEntry(key) { voice.features.ebook.voices.VoicesScreen() }
   }
 
   @Provides

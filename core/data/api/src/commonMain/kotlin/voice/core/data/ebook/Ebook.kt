@@ -130,6 +130,9 @@ public interface EbookDao {
   @Query("SELECT * FROM audiobook_conversions WHERE documentId = :documentId ORDER BY createdAt DESC")
   public fun conversions(documentId: String): Flow<List<AudiobookConversion>>
 
+  @Query("SELECT * FROM audiobook_conversions WHERE id = :id")
+  public suspend fun conversion(id: String): AudiobookConversion?
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   public suspend fun putConversion(conversion: AudiobookConversion)
 }
