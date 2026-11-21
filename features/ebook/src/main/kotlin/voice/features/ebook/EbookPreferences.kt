@@ -20,6 +20,39 @@ class EbookPreferences(context: Context) {
   private val _lastLibrary = MutableStateFlow(preferences.getString(KEY_LAST_LIBRARY, Libraries.AUDIOBOOK) ?: Libraries.AUDIOBOOK)
   val lastLibrary: StateFlow<String> = _lastLibrary
 
+  private val _libraryMode = MutableStateFlow(
+    LibraryMode.entries.firstOrNull { it.name == preferences.getString(KEY_LIBRARY_MODE, null) } ?: LibraryMode.AudiobooksFirst,
+  )
+  val libraryMode: StateFlow<LibraryMode> = _libraryMode
+
+  private val _conversionConsent = MutableStateFlow(preferences.getBoolean(KEY_CONVERSION_CONSENT, false))
+  val conversionConsent: StateFlow<Boolean> = _conversionConsent
+
+  private val _librariesGuideSeen = MutableStateFlow(preferences.getBoolean(KEY_GUIDE_SEEN, false))
+  val librariesGuideSeen: StateFlow<Boolean> = _librariesGuideSeen
+
+  fun markLibrariesGuideSeen() {
+    preferences.edit().putBoolean(KEY_GUIDE_SEEN, true).apply()
+    _librariesGuideSeen.value = true
+  }
+
+  fun setLibraryMode(mode: LibraryMode) {
+    preferences.edit().putString(KEY_LIBRARY_MODE, mode.name).apply()
+    _libraryMode.value = mode
+  }
+
+  fun acceptConversionTerms() {
+    preferences.edit().putBoolean(KEY_CONVERSION_CONSENT, true).apply()
+    _conversionConsent.value = true
+  }
+
+  /** The library the Library tab and app start open, from the listener's setting. */
+  fun homeLibrary(): String = when (_libraryMode.value) {
+    LibraryMode.AudiobooksFirst, LibraryMode.Together -> Libraries.AUDIOBOOK
+    LibraryMode.EbooksFirst -> Libraries.EBOOK
+    LibraryMode.RememberLast -> _lastLibrary.value
+  }
+
   fun setFormatEnabled(
     format: DocumentFormat,
     enabled: Boolean,
@@ -45,5 +78,15 @@ class EbookPreferences(context: Context) {
   private companion object {
     const val KEY_FORMATS = "enabled_formats"
     const val KEY_LAST_LIBRARY = "last_library"
+    const val KEY_LIBRARY_MODE = "library_mode"
+    const val KEY_GUIDE_SEEN = "libraries_guide_seen"
+    const val KEY_CONVERSION_CONSENT = "conversion_consent_v1"
   }
+}
+
+enum class LibraryMode(val label: String, val detail: String) {
+  AudiobooksFirst("Audiobooks first", "Two libraries. Raven opens the Audiobook Library."),
+  EbooksFirst("E-books first", "Two libraries. Raven opens the E-book Library."),
+  RememberLast("Remember my last choice", "Two libraries. Raven opens the one you used last."),
+  Together("Together", "One library. Your e-books appear on a shelf above your audiobooks."),
 }

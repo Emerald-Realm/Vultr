@@ -72,6 +72,9 @@ class EbookRepository(
         context.contentResolver.openInputStream(uri)!!.use { DocumentFormat.zipEntryNames(ZipInputStream(it)) }
       } ?: return@withContext ImportResult.Rejected("Raven does not recognise this file type.")
       if (!format.supported) return@withContext ImportResult.Rejected("${format.label} files are not supported yet.")
+      if (isProtected(uri, format)) {
+        return@withContext ImportResult.Rejected("This book is protected by DRM (copy protection). Raven cannot open protected books.")
+      }
       if (format !in preferences.enabledFormats.value) {
         return@withContext ImportResult.Rejected("${format.label} import is turned off in Settings.")
       }
@@ -120,6 +123,35 @@ class EbookRepository(
       Logger.w(e, "Import failed for $uri")
       ImportResult.Rejected("Raven could not read this file.")
     }
+  }
+
+  /** Raven does not remove copy protection, so protected books are refused at import. */
+  private fun isProtected(
+    uri: Uri,
+    format: DocumentFormat,
+  ): Boolean = when (format) {
+    DocumentFormat.EPUB -> context.contentResolver.openInputStream(uri)!!.use { input ->
+      val entries = DocumentFormat.zipEntryNames(ZipInputStream(input))
+      // encryption.xml can also mark only obfuscated fonts, which are not DRM.
+      "META-INF/rights.xml" in entries || "META-INF/encryption.xml" in entries && epubEncryptsContent(uri)
+    }
+    DocumentFormat.PDF -> context.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+      try {
+        PdfRenderer(descriptor).close()
+        false
+      } catch (_: SecurityException) {
+        true
+      }
+    } ?: false
+    else -> false
+  }
+
+  private fun epubEncryptsContent(uri: Uri): Boolean = context.contentResolver.openInputStream(uri)!!.use { input ->
+    val zip = ZipInputStream(input)
+    if (generateSequence { zip.nextEntry }.none { it.name == "META-INF/encryption.xml" }) return false
+    val xml = zip.readBytes().toString(Charsets.UTF_8)
+    val algorithms = Regex("Algorithm=\"([^\"]+)\"").findAll(xml).map { it.groupValues[1] }.toList()
+    algorithms.any { !it.contains("obfuscation") && !it.contains("idpf.org/2008/embedding") && !it.contains("ns.adobe.com/pdf/enc#RC") }
   }
 
   suspend fun removeFromEbookLibrary(documentId: String) {
