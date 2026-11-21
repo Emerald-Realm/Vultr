@@ -1,7 +1,9 @@
 package voice.features.ebook.voices
 
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.MediaPlayer
 import dev.zacsweers.metro.AppScope
@@ -22,7 +24,12 @@ import voice.core.logging.api.Logger
  */
 @SingleIn(AppScope::class)
 @Inject
-class VoicePreviewer(private val synthesizerFactory: SynthesizerFactory) {
+class VoicePreviewer(
+  private val sampleCache: SampleCache,
+  context: android.content.Context,
+) {
+
+  private val audioManager = context.getSystemService(AudioManager::class.java)
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   private var job: Job? = null
@@ -40,9 +47,9 @@ class VoicePreviewer(private val synthesizerFactory: SynthesizerFactory) {
     stop()
     _playing.value = key
     player = MediaPlayer().apply {
-      setAudioAttributes(AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+      setAudioAttributes(attributes)
       setDataSource(url)
-      setOnPreparedListener { start() }
+      setOnPreparedListener { if (requestFocus()) start() else this@VoicePreviewer.stop() }
       setOnCompletionListener { stop() }
       setOnErrorListener { _, _, _ ->
         _playing.value = "!The sample needs an internet connection."
@@ -57,43 +64,40 @@ class VoicePreviewer(private val synthesizerFactory: SynthesizerFactory) {
   /** The key of the voice whose preview is being prepared, for an immediate spinner. */
   val loading: StateFlow<String?> = _loading
 
-  // The last voice stays loaded for a while: loading a model (Kokoro is 295 MB) is the slow part.
-  private var warm: Pair<String, Synthesizer>? = null
-  private var closeJob: Job? = null
-
+  /**
+   * Plays a voice's saved sample sentence. The first time it is made, which can take a moment
+   * (the spinner shows); after that it starts at once. A playing book pauses.
+   */
   fun speak(
     voice: SavedVoice,
-    text: String,
+    @Suppress("UNUSED_PARAMETER") text: String = "",
   ) {
     stop()
-    _loading.value = voice.key
+    val cachedSample = sampleCache.cached(voice)
+    if (cachedSample == null) _loading.value = voice.key
     job = scope.launch {
       try {
-        val synthesizer = warm?.takeIf { it.first == voice.key }?.second ?: run {
-          warm?.second?.close()
-          warm = null
-          synthesizerFactory.open(voice).also { warm = voice.key to it }
-        }
-        val samples = synthesizer.speak(shortSample(text))
+        val sample = cachedSample ?: sampleCache.get(voice)
         _loading.value = null
+        if (!requestFocus()) return@launch
         _playing.value = voice.key
         val audio = AudioTrack.Builder()
+          .setAudioAttributes(attributes)
           .setAudioFormat(
             AudioFormat.Builder()
               .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-              .setSampleRate(synthesizer.sampleRate)
+              .setSampleRate(sample.sampleRate)
               .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
               .build(),
           )
-          .setBufferSizeInBytes(samples.size * 4)
+          .setBufferSizeInBytes(sample.samples.size * 4)
           .setTransferMode(AudioTrack.MODE_STATIC)
           .build()
         track = audio
-        audio.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
+        audio.write(sample.samples, 0, sample.samples.size, AudioTrack.WRITE_BLOCKING)
         audio.play()
-        kotlinx.coroutines.delay(samples.size * 1000L / synthesizer.sampleRate + 200)
+        kotlinx.coroutines.delay(sample.samples.size * 1000L / sample.sampleRate + 200)
         if (_playing.value == voice.key) stop()
-        scheduleRelease()
       } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -104,31 +108,24 @@ class VoicePreviewer(private val synthesizerFactory: SynthesizerFactory) {
     }
   }
 
-  private fun scheduleRelease() {
-    closeJob?.cancel()
-    closeJob = scope.launch {
-      kotlinx.coroutines.delay(120_000)
-      warm?.second?.close()
-      warm = null
-    }
-  }
+  // Full focus, not transient: a playing book pauses and stays paused, and starting a book
+  // again takes focus back, which stops the preview.
+  private val attributes = AudioAttributes.Builder()
+    .setUsage(AudioAttributes.USAGE_MEDIA)
+    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+    .build()
+  private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+    .setAudioAttributes(attributes)
+    .setOnAudioFocusChangeListener { change -> if (change < 0) stop() }
+    .build()
 
-  /** One or two sentences: enough to judge a voice, quick to make. */
-  private fun shortSample(text: String): String {
-    val sentences = Regex("[^.!?]+[.!?]+").findAll(text.replace(Regex("\\s+"), " ")).map { it.value.trim() }.toList()
-    val picked = StringBuilder()
-    for (sentence in sentences) {
-      if (picked.isNotEmpty() && picked.length + sentence.length > 160) break
-      if (picked.isNotEmpty()) picked.append(' ')
-      picked.append(sentence)
-      if (picked.length >= 80) break
-    }
-    return picked.toString().ifBlank { text.take(160) }
-  }
+  private fun requestFocus(): Boolean =
+    audioManager.requestAudioFocus(focusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
 
   fun stop() {
     job?.cancel()
     _loading.value = null
+    audioManager.abandonAudioFocusRequest(focusRequest)
     player?.release()
     player = null
     track?.let {

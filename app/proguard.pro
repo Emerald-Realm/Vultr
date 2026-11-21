@@ -22,3 +22,9 @@
 # removes or renames them, and Kokoro fails with "Field useStreamMode_ ... not found".
 -keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }
 -keep class com.google.mediapipe.tasks.** { *; }
+# JNA reads Structure fields and their @FieldOrder annotation by reflection, and calls callbacks
+# by their interface method. R8 must keep all three for Phonon's result struct and frame callback.
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-keepclassmembers class * extends com.sun.jna.Structure { public *; }
+-keep class * implements com.sun.jna.Callback { *; }
+-keep class voice.features.ebook.voices.PhononTTS { *; }

@@ -251,6 +251,7 @@ class MediaScannerTest {
         fileFactory = FileBasedDocumentFactory,
       ),
       deviceHasPermissionBug = mockk(),
+      excludedBooks = ExcludedBooks(androidx.test.core.app.ApplicationProvider.getApplicationContext()),
     )
 
     val bookRepo = BookRepositoryImpl(chapterRepo, bookContentRepo)

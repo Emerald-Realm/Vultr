@@ -115,8 +115,15 @@ fun EbookLibraryScreen() {
   val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
     if (uris.isNotEmpty()) picked = PickedSource.Files(uris)
   }
+  var folderImport by remember { mutableStateOf<Pair<List<Uri>, Boolean>?>(null) }
   val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-    if (uri != null) picked = PickedSource.Folder(uri)
+    if (uri != null) folderImport = listOf(uri) to false
+  }
+  folderImport?.let { (uris, onlyNew) ->
+    FolderImportSheet(uris, onlyNew) { result ->
+      folderImport = null
+      if (result != null) message = result
+    }
   }
   val mimeTypes = (
     enabledFormats.flatMap { it.mimeTypes } +
@@ -202,6 +209,13 @@ fun EbookLibraryScreen() {
           addMenu = false
           folderPicker.launch(null)
         }
+        val folders = graph.ebookPreferences.importedFolders
+        if (folders.isNotEmpty()) {
+          SheetAction(UiR.drawable.ic_mage_refresh, "Check folders for new books") {
+            addMenu = false
+            folderImport = folders.map { Uri.parse(it) } to true
+          }
+        }
       }
     }
   }
@@ -230,7 +244,7 @@ fun EbookLibraryScreen() {
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Text(option.label, Modifier.weight(1f), fontSize = 15.sp, color = if (option == sort) RavenTheme.colors.primary else RavenTheme.colors.title)
-            if (option == sort) MageIcon(UiR.drawable.ic_mage_check, null, size = 20.dp, tint = RavenTheme.colors.primary)
+            if (option == sort) MageIcon(UiR.drawable.ic_mage_check_circle, null, size = 20.dp, tint = RavenTheme.colors.primary)
           }
         }
       }
@@ -239,54 +253,20 @@ fun EbookLibraryScreen() {
 
   actionsFor?.let { document ->
     val audiobook = conversions.firstOrNull { it.documentId == document.id && it.status == "done" }
-    ModalBottomSheet(
-      onDismissRequest = { actionsFor = null },
-      containerColor = RavenTheme.colors.bgMain,
-    contentColor = RavenTheme.colors.title,
-      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
-      Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-          EbookCover(document, Modifier.width(56.dp))
-          Spacer(Modifier.width(16.dp))
-          Column {
-            Text(document.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            document.author?.let { Text(it, color = RavenTheme.colors.caption, fontSize = 13.sp) }
-          }
-        }
-        SheetAction(UiR.drawable.ic_mage_book_text, "Read") {
-          actionsFor = null
-          graph.ebookNavigator.goTo(Destination.EbookReader(document.id))
-        }
-        if (audiobook != null) {
-          SheetAction(UiR.drawable.ic_mage_heaphone, "Open audiobook") {
-            actionsFor = null
-            graph.ebookNavigator.goTo(Destination.BookDetails(BookId(audiobook.audiobookFolderUri)))
-          }
-        }
-        SheetAction(UiR.drawable.ic_mage_sound_waves, if (audiobook == null) "Make audiobook" else "Add chapters to audiobook") {
-          actionsFor = null
-          convertFor = document
-        }
-        val read = progress.firstOrNull { it.documentId == document.id }?.progress ?: 0f
-        if (read < 0.98f) {
-          SheetAction(UiR.drawable.ic_mage_check_circle, "Mark as completed") {
-            actionsFor = null
-            scope.launch { repository.markProgress(document, finished = true) }
-          }
-        }
-        if (read > 0f) {
-          SheetAction(UiR.drawable.ic_mage_refresh, "Mark as not started") {
-            actionsFor = null
-            scope.launch { repository.markProgress(document, finished = false) }
-          }
-        }
-        SheetAction(UiR.drawable.ic_mage_trash, "Remove from E-book Library") {
-          actionsFor = null
-          scope.launch { repository.removeFromEbookLibrary(document.id) }
-        }
-      }
-    }
+    val read = progress.firstOrNull { it.documentId == document.id }?.progress ?: 0f
+    voice.core.ui.BookActionsSheet(
+      title = document.title,
+      actions = listOfNotNull(
+        voice.core.ui.BookActions.read(started = read > 0f) { graph.ebookNavigator.goTo(Destination.EbookReader(document.id)) },
+        audiobook?.let { voice.core.ui.BookActions.listen { graph.ebookNavigator.goTo(Destination.BookDetails(BookId(it.audiobookFolderUri))) } },
+        voice.core.ui.BookActions.makeAudio(audiobook != null) { convertFor = document },
+        voice.core.ui.BookActions.markNotStarted { scope.launch { repository.markProgress(document, finished = false) } },
+        voice.core.ui.BookActions.markCompleted { scope.launch { repository.markProgress(document, finished = true) } },
+        voice.core.ui.BookActions.edit { graph.ebookNavigator.goTo(Destination.EbookEdit(document.id)) },
+        voice.core.ui.BookActions.remove("Remove from Library") { scope.launch { repository.removeFromEbookLibrary(document.id) } },
+      ),
+      onDismiss = { actionsFor = null },
+    )
   }
 
   RavenScreen {

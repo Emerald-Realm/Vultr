@@ -18,9 +18,10 @@ internal class MediaScanner(
     private val chapterParser: ChapterParser,
     private val bookParser: BookParser,
     private val deviceHasPermissionBug: DeviceHasStoragePermissionBug,
+    private val excludedBooks: ExcludedBooks,
 ) {
     suspend fun scan(folders: Map<FolderType, List<CachedDocumentFile>>) {
-        val files =
+        val allFiles =
             folders.flatMap { (folderType, files) ->
                 when (folderType) {
                     FolderType.SingleFile, FolderType.SingleFolder -> {
@@ -50,6 +51,8 @@ internal class MediaScanner(
                 }
             }
 
+        val excluded = excludedBooks.all()
+        val files = allFiles.filter { it.uri !in excluded }
         contentRepo.setAllInactiveExcept(files.map { BookId(it.uri) })
 
         val probeFile = folders.values.flatten().findProbeFile()

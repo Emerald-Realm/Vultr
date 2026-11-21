@@ -41,6 +41,13 @@ class EbookPreferences(context: Context) {
   )
   val sort: StateFlow<EbookSort> = _sort
 
+  /** Folders imported before, checked again by "Check folders for new books". */
+  val importedFolders: Set<String> get() = preferences.getStringSet(KEY_FOLDERS, emptySet()).orEmpty()
+
+  fun addImportedFolder(uri: String) {
+    preferences.edit().putStringSet(KEY_FOLDERS, importedFolders + uri).apply()
+  }
+
   fun setSort(sort: EbookSort) {
     preferences.edit().putString(KEY_SORT, sort.name).apply()
     _sort.value = sort
@@ -92,6 +99,7 @@ class EbookPreferences(context: Context) {
     const val KEY_LIBRARY_MODE = "library_mode"
     const val KEY_GUIDE_SEEN = "libraries_guide_seen"
     const val KEY_SORT = "ebook_sort"
+    const val KEY_FOLDERS = "imported_folders"
     const val KEY_CONVERSION_CONSENT = "conversion_consent_v1"
   }
 }

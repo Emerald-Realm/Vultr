@@ -111,6 +111,7 @@ private fun ReflowableReader(document: SourceDocument) {
   var showToc by remember { mutableStateOf(false) }
   var showSettings by remember { mutableStateOf(false) }
   var convertChapter by remember { mutableStateOf<Int?>(null) }
+  var listenSheet by remember { mutableStateOf(false) }
   var readAlong by remember { mutableStateOf(false) }
   var webView by remember { mutableStateOf<WebView?>(null) }
   var highlighted by remember { mutableStateOf<String?>(null) }
@@ -160,7 +161,7 @@ private fun ReflowableReader(document: SourceDocument) {
     save()
   }
 
-  fun listen() {
+  fun playChapterAudio() {
     val audio = converter.chapterAudio(document, chapterIndex)
     val bookId = audioBookId
     if (audio == null || bookId == null) {
@@ -260,7 +261,11 @@ private fun ReflowableReader(document: SourceDocument) {
             if (readAlong && live?.isPlaying == true) UiR.drawable.ic_mage_pause else UiR.drawable.ic_mage_heaphone,
             if (readAlong) "Pause read-along" else "Listen",
           ) {
-            if (readAlong && live?.isPlaying == true) graph.ebookPlayer.pause() else listen()
+            when {
+              readAlong && live?.isPlaying == true -> graph.ebookPlayer.pause()
+              converter.chapterAudio(document, chapterIndex) != null -> listenSheet = true
+              else -> convertChapter = chapterIndex
+            }
           }
           IconAction(UiR.drawable.ic_mage_settings, "Reading settings") { showSettings = true }
         }
@@ -280,6 +285,31 @@ private fun ReflowableReader(document: SourceDocument) {
           TextButton(onClick = { openChapter(chapterIndex + 1, 0f) }, enabled = chapterIndex < chapters.lastIndex) {
             Text("Next", color = if (chapterIndex < chapters.lastIndex) RavenTheme.colors.title else RavenTheme.colors.caption)
           }
+        }
+      }
+    }
+  }
+
+  if (listenSheet) {
+    val voice = remember(chapterIndex, conversionState) { converter.chapterVoices(document.id)[chapterIndex] }
+    ModalBottomSheet(
+      onDismissRequest = { listenSheet = false },
+      containerColor = RavenTheme.colors.bgMain,
+      contentColor = RavenTheme.colors.title,
+      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+      Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
+        Text("Listen", Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.titleLarge)
+        voice?.let {
+          Text("Read by ${it.voiceName} · ${it.voiceDetail}", Modifier.padding(horizontal = 12.dp, vertical = 4.dp), fontSize = 13.sp, color = RavenTheme.colors.caption)
+        }
+        ListenAction(UiR.drawable.ic_mage_play_circle, "Play with read-along") {
+          listenSheet = false
+          playChapterAudio()
+        }
+        ListenAction(UiR.drawable.ic_mage_refresh, "Make again with another voice") {
+          listenSheet = false
+          convertChapter = chapterIndex
         }
       }
     }
@@ -308,7 +338,7 @@ private fun ReflowableReader(document: SourceDocument) {
                   showToc = false
                   openChapter(index, 0f)
                 }
-                .padding(vertical = 12.dp),
+                .padding(vertical = 2.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
               Text(
@@ -318,7 +348,17 @@ private fun ReflowableReader(document: SourceDocument) {
                 overflow = TextOverflow.Ellipsis,
                 color = if (index == chapterIndex) RavenTheme.colors.primary else RavenTheme.colors.title,
               )
-              if (index in converted) MageIcon(UiR.drawable.ic_mage_heaphone, "Has audio", size = 18.dp, tint = RavenTheme.colors.caption)
+              ChapterAudioSlot(
+                hasAudio = index in converted,
+                onPlay = {
+                  showToc = false
+                  scope.launch { playChapterAudio(graph, document, index) }
+                },
+                onMake = {
+                  showToc = false
+                  convertChapter = index
+                },
+              )
             }
           }
         }
@@ -365,5 +405,24 @@ internal class ReaderBridge(
   @JavascriptInterface
   fun toggleControls() {
     main.post(onToggle)
+  }
+}
+
+@Composable
+private fun ListenAction(
+  icon: Int,
+  label: String,
+  onClick: () -> Unit,
+) {
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .clickable(onClick = onClick)
+      .padding(horizontal = 12.dp, vertical = 14.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    MageIcon(icon, null, size = 22.dp)
+    androidx.compose.foundation.layout.Spacer(Modifier.padding(horizontal = 8.dp))
+    Text(label, fontSize = 15.sp, color = RavenTheme.colors.title)
   }
 }
