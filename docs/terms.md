@@ -5,7 +5,7 @@ permalink: /terms/
 
 # Terms of Use
 
-**Last updated: June 17, 2026**
+**Last updated: November 21, 2026**
 
 Raven Audiobook Player ("Raven") is free, open-source software provided by Emerald Realm. By installing or using Raven you agree to these terms.
 
@@ -19,7 +19,25 @@ Raven is provided **"as is", without warranty of any kind**, express or implied,
 
 ## Your content
 
-Raven plays audiobook files that you supply from your own device. You are responsible for ensuring you have the right to use those files. Raven does not provide, sell, or stream any audiobook content.
+Raven plays audiobooks and opens e-books and documents that you supply from your own device. You are responsible for ensuring you have the right to use those files. Raven does not provide, sell, or stream any book content.
+
+## Audiobooks made with text-to-speech
+
+Raven can turn a book you imported into an audiobook, using a voice installed on your phone. Before the first conversion, Raven asks you to confirm the following, and by using the feature you agree that:
+
+- you own the book or have permission to make an audio copy of it;
+- the audio copy is for your own private, personal use;
+- you will not share, sell, publish, or upload the audio copy, unless the rights holder allows it.
+
+Copyright law differs between countries, and some books forbid audio copies even for personal use. Check the terms of your book if you are unsure. The voice you choose is provided by your phone's text-to-speech engine, and its maker's license terms also apply.
+
+## Protected books
+
+Raven does not remove or bypass DRM or any other copy protection. Books protected by DRM cannot be imported.
+
+## Automatic features
+
+Chapters that Raven finds from long pauses, text extracted from PDF files, and audiobooks made with text-to-speech are produced automatically and can contain mistakes. Your original files are never changed.
 
 ## Acceptable use
 
