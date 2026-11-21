@@ -144,7 +144,7 @@ internal fun PdfReaderScreen(document: SourceDocument) {
 
   Column(Modifier.fillMaxSize().background(RavenTheme.colors.bgMain)) {
     Surface(color = RavenTheme.colors.bgMain) {
-      Row(Modifier.statusBarsPadding().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+      Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconAction(UiR.drawable.ic_mage_arrow_left, "Back") { graph.ebookNavigator.goBack() }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           FilterChip(selected = mode == MODE_ORIGINAL, onClick = { mode = MODE_ORIGINAL }, label = { Text("Original") })
@@ -180,7 +180,7 @@ internal fun PdfReaderScreen(document: SourceDocument) {
     }
     Text(
       "Page ${listState.firstVisibleItemIndex + 1} of $pageCount",
-      Modifier.fillMaxWidth().navigationBarsPadding().padding(8.dp),
+      Modifier.fillMaxWidth().padding(8.dp),
       fontSize = 12.sp,
       color = RavenTheme.colors.caption,
     )
@@ -235,6 +235,7 @@ private fun PdfTextMode(
         WebView(context).apply {
           this.settings.javaScriptEnabled = true
           this.settings.blockNetworkLoads = true
+          setBackgroundColor(android.graphics.Color.TRANSPARENT)
         }
       },
       update = { webView ->

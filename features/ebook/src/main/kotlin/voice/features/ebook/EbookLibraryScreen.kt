@@ -186,6 +186,7 @@ fun EbookLibraryScreen() {
     ModalBottomSheet(
       onDismissRequest = { addMenu = false },
       containerColor = RavenTheme.colors.bgMain,
+    contentColor = RavenTheme.colors.title,
       sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
       Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
@@ -209,6 +210,7 @@ fun EbookLibraryScreen() {
     ModalBottomSheet(
       onDismissRequest = { actionsFor = null },
       containerColor = RavenTheme.colors.bgMain,
+    contentColor = RavenTheme.colors.title,
       sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
       Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
@@ -242,7 +244,7 @@ fun EbookLibraryScreen() {
     }
   }
 
-  Column(Modifier.fillMaxSize()) {
+  RavenScreen {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
       Row(
         Modifier.weight(1f).clickable(onClickLabel = "Choose library") { choosingLibrary = true },
@@ -253,6 +255,10 @@ fun EbookLibraryScreen() {
         MageIcon(UiR.drawable.ic_mage_chevron_down, null, size = 20.dp)
       }
       IconAction(UiR.drawable.ic_mage_plus, "Import books") { addMenu = true }
+      // Without the bottom dock (minimal interface), Settings must still be one tap away.
+      if (prefs.mode != voice.core.data.InterfaceMode.DEFAULT) {
+        IconAction(UiR.drawable.ic_mage_settings, "Settings") { graph.ebookNavigator.goTo(Destination.Settings) }
+      }
     }
     importing?.let { (done, total) ->
       LinearProgressIndicator(
@@ -260,7 +266,7 @@ fun EbookLibraryScreen() {
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
       )
     }
-    val list = documents ?: return@Column
+    val list = documents ?: return@RavenScreen
     val progressById = progress.associateBy { it.documentId }
     val pager = rememberPagerState(initialPage = 0) { ReadingCategory.entries.size }
     Row(
@@ -289,7 +295,7 @@ fun EbookLibraryScreen() {
           layout = prefs.layout,
           progressById = progressById,
           conversions = conversions,
-          onOpen = { graph.ebookNavigator.goTo(Destination.EbookReader(it.id)) },
+          onOpen = { graph.ebookNavigator.goTo(Destination.EbookDetails(it.id)) },
           onMore = { actionsFor = it },
         )
       }
@@ -338,7 +344,9 @@ private fun EbookShelf(
             }
             repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
           }
-          if (shelf) {
+          if (layout == LibraryLayout.WOOD_SHELF) {
+            voice.core.ui.WoodPanel(Modifier.fillMaxWidth().height(18.dp), ledge = true)
+          } else if (shelf) {
             Box(
               Modifier
                 .fillMaxWidth()

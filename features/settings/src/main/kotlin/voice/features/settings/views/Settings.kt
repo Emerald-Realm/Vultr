@@ -128,7 +128,7 @@ private fun Settings(
             }
 
             // Appearance
-            SettingsSectionHeader(stringResource(StringsR.string.settings_section_appearance))
+            SettingsSectionHeader(stringResource(StringsR.string.settings_section_appearance), "mode_mage_layout_down_fill")
             SettingsSectionContent {
                 ThemeRow(viewState.themeMode, listener::onThemeRowClick)
                 SettingsRow(
@@ -155,29 +155,25 @@ private fun Settings(
             }
 
             // Playback
-            SettingsSectionHeader(stringResource(StringsR.string.settings_section_playback))
+            SettingsSectionHeader(stringResource(StringsR.string.settings_section_playback), "library_mage_heaphone_fill")
             SettingsSectionContent {
                 SeekTimeRow(viewState.seekTimeInSeconds) { listener.onSeekAmountRowClick() }
                 AutoRewindRow(viewState.autoRewindInSeconds) { listener.onAutoRewindRowClick() }
             }
 
-            SettingsSectionHeader("Reading")
+            SettingsSectionHeader("Reading", "library_mage_book_text_fill")
             SettingsSectionContent {
                 LibraryModeRow()
-                SettingsRow(
-                    label = "Voices",
-                    value = "Download and save audiobook voices",
-                    onClick = { voice.core.common.rootGraphAs<voice.features.ebook.EbookGraph>().ebookNavigator.goTo(voice.navigation.Destination.Voices) },
-                )
+                VoicesRow()
                 SettingsRow(
                     label = "Book import",
-                    value = "File types for the E-book Library",
+                    trailing = SettingsRowTrailing.Forward,
                     onClick = { listener.openBookImport() },
                 )
             }
 
             // Help
-            SettingsSectionHeader(stringResource(StringsR.string.settings_section_help))
+            SettingsSectionHeader(stringResource(StringsR.string.settings_section_help), "library_mage_file_records_fill")
             SettingsSectionContent {
                 SettingsRow(
                     label = stringResource(StringsR.string.pref_report_issue),
@@ -192,7 +188,7 @@ private fun Settings(
             }
 
             // About
-            SettingsSectionHeader(stringResource(StringsR.string.settings_section_about))
+            SettingsSectionHeader(stringResource(StringsR.string.settings_section_about), "mode_mage_gem_stone_fill")
             SettingsSectionContent {
                 SettingsRow(
                     label = stringResource(StringsR.string.settings_rate_raven),
@@ -345,15 +341,24 @@ private fun SettingsStatTile(
 }
 
 @Composable
-private fun SettingsSectionHeader(text: String) {
-    Text(
-        text = text,
-        modifier = Modifier.padding(top = 24.dp, bottom = 10.dp),
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Medium,
-        letterSpacing = (-0.065).sp,
-        color = RavenTheme.colors.primary,
-    )
+private fun SettingsSectionHeader(
+    text: String,
+    icon: String,
+) {
+    Row(
+        modifier = Modifier.padding(top = 28.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        voice.core.ui.DesignIcon(icon, null, Modifier.size(20.dp), RavenTheme.colors.primary)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = text,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.08).sp,
+            color = RavenTheme.colors.title,
+        )
+    }
 }
 
 @Composable
@@ -474,6 +479,7 @@ private fun LibraryModeRow() {
     SettingsRow(
         label = "Libraries",
         value = mode.label,
+        trailing = SettingsRowTrailing.Forward,
         onClick = { choosing = true },
     )
     if (choosing) {
@@ -508,4 +514,16 @@ private fun LibraryModeRow() {
             confirmButton = { androidx.compose.material3.TextButton(onClick = { choosing = false }) { Text("Done") } },
         )
     }
+}
+
+@Composable
+private fun VoicesRow() {
+    val graph = androidx.compose.runtime.remember { voice.core.common.rootGraphAs<voice.features.ebook.EbookGraph>() }
+    val saved by graph.savedVoices.voices.collectAsState()
+    SettingsRow(
+        label = "Voices",
+        value = "${saved.size} of ${voice.features.ebook.voices.SavedVoices.MAX_SAVED}",
+        trailing = SettingsRowTrailing.Forward,
+        onClick = { graph.ebookNavigator.goTo(voice.navigation.Destination.Voices) },
+    )
 }

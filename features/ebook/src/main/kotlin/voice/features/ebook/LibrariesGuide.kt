@@ -63,7 +63,7 @@ fun LibrariesGuideContent(
       LibrariesGuidePage.SwitchLibraries -> {
         SwitchIllustration()
         GuideTitle("Switch libraries")
-        GuideText("Tap “My Library” at the top to switch between audiobooks and e-books.")
+        GuideText("Tap the library name at the top to switch between audiobooks, e-books, or all books.")
         GuideText("To choose which library opens first, or to keep both together, go to Settings › Libraries.")
       }
     }
@@ -113,7 +113,7 @@ private fun SwitchIllustration() {
   ) {
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("My Library", fontSize = 18.sp, fontWeight = FontWeight.Medium, color = RavenTheme.colors.title)
+        Text("Audiobook Library", fontSize = 18.sp, fontWeight = FontWeight.Medium, color = RavenTheme.colors.title)
         MageIcon(voice.core.ui.R.drawable.ic_mage_chevron_down, null, size = 18.dp)
         Spacer(Modifier.width(8.dp))
         Box(Modifier.size(10.dp).clip(CircleShape).background(RavenTheme.colors.primary))
@@ -159,6 +159,7 @@ fun LibrariesWhatsNewSheet() {
   ModalBottomSheet(
     onDismissRequest = { preferences.markLibrariesGuideSeen() },
     containerColor = RavenTheme.colors.bgMain,
+    contentColor = RavenTheme.colors.title,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
   ) {
     Column(Modifier.navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {

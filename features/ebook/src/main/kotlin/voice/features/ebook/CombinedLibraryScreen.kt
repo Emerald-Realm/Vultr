@@ -6,6 +6,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import voice.core.ui.WoodPanel
+import voice.core.data.LibraryLayout
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -81,21 +87,25 @@ fun CombinedLibraryScreen() {
   val audiobooks by remember { graph.ebookBookRepository.flow() }.collectAsState(initial = emptyList())
   val documents by remember { graph.ebookRepository.documents(Libraries.EBOOK) }.collectAsState(initial = emptyList())
   val progress by remember { graph.ebookRepository.progress() }.collectAsState(initial = emptyList())
+  val prefs by remember { graph.ebookInterfacePreferences.data }.collectAsState(initial = voice.core.data.InterfacePreferences())
   var choosingLibrary by remember { mutableStateOf(false) }
   if (choosingLibrary) LibraryChooserSheet("together") { choosingLibrary = false }
 
   val progressById = progress.associateBy { it.documentId }
   val pager = rememberPagerState { ReadingCategory.entries.size }
 
-  Column(Modifier.fillMaxSize()) {
+  RavenScreen {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
       Row(
         Modifier.weight(1f).clickable(onClickLabel = "Choose library") { choosingLibrary = true },
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Text("My Library", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
+        Text("All Books", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
         Spacer(Modifier.width(4.dp))
         MageIcon(UiR.drawable.ic_mage_chevron_down, null, size = 20.dp)
+      }
+      if (prefs.mode != voice.core.data.InterfaceMode.DEFAULT) {
+        IconAction(UiR.drawable.ic_mage_settings, "Settings") { graph.ebookNavigator.goTo(Destination.Settings) }
       }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -128,21 +138,124 @@ fun CombinedLibraryScreen() {
       if (items.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Nothing here", color = RavenTheme.colors.caption) }
       } else {
-        LazyVerticalStaggeredGrid(
-          columns = StaggeredGridCells.Fixed(2),
-          modifier = Modifier.fillMaxSize(),
-          contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 140.dp),
-          horizontalArrangement = Arrangement.spacedBy(16.dp),
-          verticalItemSpacing = 18.dp,
-        ) {
-          items(items, key = { it.key }) { item ->
-            when (item) {
-              is LibraryItem.Audio -> AudioTile(item.book) { graph.ebookNavigator.goTo(Destination.BookDetails(item.book.id)) }
-              is LibraryItem.Reading -> ReadingTile(item.document) { graph.ebookNavigator.goTo(Destination.EbookReader(item.document.id)) }
+        MixedShelf(items, prefs.layout, onOpen = { item ->
+          when (item) {
+            is LibraryItem.Audio -> graph.ebookNavigator.goTo(Destination.BookDetails(item.book.id))
+            is LibraryItem.Reading -> graph.ebookNavigator.goTo(Destination.EbookDetails(item.document.id))
+          }
+        })
+      }
+    }
+  }
+}
+
+/**
+ * Audiobooks are square and e-books are portrait. Grids become masonry so both keep their shape;
+ * shelves stand covers of different heights on one plank, bottom-aligned like real books.
+ */
+@Composable
+private fun MixedShelf(
+  items: List<LibraryItem>,
+  layout: LibraryLayout,
+  onOpen: (LibraryItem) -> Unit,
+) {
+  val padding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 140.dp)
+  when (layout) {
+    LibraryLayout.ROW -> LazyColumn(Modifier.fillMaxSize(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+      items(items, key = { it.key }) { item ->
+        Row(Modifier.fillMaxWidth().clickable { onOpen(item) }, verticalAlignment = Alignment.CenterVertically) {
+          Box(Modifier.width(64.dp)) { MixedCover(item, Modifier.fillMaxWidth()) }
+          Spacer(Modifier.width(14.dp))
+          Column(Modifier.weight(1f)) { TileText(item.title, item.author) }
+        }
+      }
+    }
+    LibraryLayout.WOOD_SHELF, LibraryLayout.ADAPTIVE_SHELF -> {
+      val wooden = layout == LibraryLayout.WOOD_SHELF
+      LazyColumn(Modifier.fillMaxSize(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(if (wooden) 0.dp else 8.dp)) {
+        items.chunked(2).forEach { row ->
+          item(key = row.first().key) {
+            Column {
+              Box {
+                if (wooden) WoodPanel(Modifier.matchParentSize())
+                Row(
+                  Modifier.fillMaxWidth().padding(horizontal = if (wooden) 18.dp else 6.dp).padding(top = if (wooden) 16.dp else 0.dp),
+                  horizontalArrangement = Arrangement.spacedBy(16.dp),
+                  verticalAlignment = Alignment.Bottom,
+                ) {
+                  row.forEach { item -> Box(Modifier.weight(1f).clickable { onOpen(item) }) { MixedCover(item, Modifier.fillMaxWidth()) } }
+                  repeat(2 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+              }
+              if (wooden) {
+                WoodPanel(Modifier.fillMaxWidth().height(18.dp), ledge = true)
+              } else {
+                Box(
+                  Modifier.fillMaxWidth().height(12.dp).shadow(3.dp, RoundedCornerShape(3.dp))
+                    .background(RavenTheme.colors.bgTertiary, RoundedCornerShape(3.dp)),
+                )
+              }
             }
           }
         }
       }
+    }
+    else -> LazyVerticalStaggeredGrid(
+      columns = StaggeredGridCells.Fixed(2),
+      modifier = Modifier.fillMaxSize(),
+      contentPadding = padding,
+      horizontalArrangement = Arrangement.spacedBy(16.dp),
+      verticalItemSpacing = 18.dp,
+    ) {
+      items(items, key = { it.key }) { item ->
+        val card = layout == LibraryLayout.CARD
+        Surface(
+          modifier = Modifier.clickable { onOpen(item) },
+          shape = RoundedCornerShape(if (card) 14.dp else 0.dp),
+          color = if (card) RavenTheme.colors.bgSecondary else androidx.compose.ui.graphics.Color.Transparent,
+        ) {
+          Column(Modifier.padding(if (card) 8.dp else 0.dp)) {
+            MixedCover(item, Modifier.fillMaxWidth())
+            TileText(item.title, item.author)
+          }
+        }
+      }
+    }
+  }
+}
+
+private val LibraryItem.title: String
+  get() = when (this) {
+    is LibraryItem.Audio -> book.content.name
+    is LibraryItem.Reading -> document.title
+  }
+
+private val LibraryItem.author: String?
+  get() = when (this) {
+    is LibraryItem.Audio -> book.content.author
+    is LibraryItem.Reading -> document.author
+  }
+
+@Composable
+private fun MixedCover(
+  item: LibraryItem,
+  modifier: Modifier,
+) {
+  Box(modifier) {
+    when (item) {
+      is LibraryItem.Audio -> AsyncImage(
+        model = item.book.content.cover?.let { File(it) },
+        contentDescription = null,
+        modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(RavenTheme.colors.bgSecondary),
+        contentScale = ContentScale.Crop,
+        placeholder = painterResource(UiR.drawable.album_art),
+        error = painterResource(UiR.drawable.album_art),
+      )
+      is LibraryItem.Reading -> EbookCover(item.document, Modifier.fillMaxWidth())
+    }
+    when (item) {
+      is LibraryItem.Audio -> KindBadge(UiR.drawable.ic_mage_heaphone, "Audiobook", Modifier.align(Alignment.TopEnd).padding(6.dp))
+      is LibraryItem.Reading -> KindBadge(UiR.drawable.ic_mage_book_text, "E-book", Modifier.align(Alignment.TopEnd).padding(6.dp))
     }
   }
 }
@@ -151,45 +264,6 @@ private fun Book.readingCategory(): ReadingCategory = when {
   position == 0L -> ReadingCategory.NotStarted
   isFinished -> ReadingCategory.Completed
   else -> ReadingCategory.InProgress
-}
-
-@Composable
-private fun AudioTile(
-  book: Book,
-  onClick: () -> Unit,
-) {
-  Column(Modifier.clickable(onClick = onClick)) {
-    Box {
-      AsyncImage(
-        model = book.content.cover?.let { File(it) },
-        contentDescription = null,
-        modifier = Modifier
-          .fillMaxWidth()
-          .aspectRatio(1f)
-          .clip(RoundedCornerShape(8.dp))
-          .background(RavenTheme.colors.bgSecondary),
-        contentScale = ContentScale.Crop,
-        placeholder = painterResource(UiR.drawable.album_art),
-        error = painterResource(UiR.drawable.album_art),
-      )
-      KindBadge(UiR.drawable.ic_mage_heaphone, "Audiobook", Modifier.align(Alignment.TopEnd).padding(6.dp))
-    }
-    TileText(book.content.name, book.content.author)
-  }
-}
-
-@Composable
-private fun ReadingTile(
-  document: SourceDocument,
-  onClick: () -> Unit,
-) {
-  Column(Modifier.clickable(onClick = onClick)) {
-    Box {
-      EbookCover(document, Modifier.fillMaxWidth())
-      KindBadge(UiR.drawable.ic_mage_book_text, "E-book", Modifier.align(Alignment.TopEnd).padding(6.dp))
-    }
-    TileText(document.title, document.author)
-  }
 }
 
 @Composable
@@ -208,6 +282,6 @@ private fun TileText(
   title: String,
   author: String?,
 ) {
-  Text(title, Modifier.padding(top = 6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyLarge)
+  Text(title, Modifier.padding(top = 6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyLarge, color = RavenTheme.colors.title)
   author?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = RavenTheme.colors.caption) }
 }

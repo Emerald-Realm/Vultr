@@ -1,7 +1,9 @@
 package voice.features.ebook
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -75,4 +77,21 @@ internal fun formatBytes(bytes: Long): String = when {
   bytes >= 1_000_000_000 -> "%.1f GB".format(bytes / 1e9)
   bytes >= 1_000_000 -> "${(bytes / 1e6).toInt()} MB"
   else -> "${(bytes / 1e3).toInt().coerceAtLeast(1)} KB"
+}
+
+/**
+ * Root of every e-book screen: Raven's background and text color, so text follows light and
+ * dark mode like the audiobook screens.
+ */
+@Composable
+internal fun RavenScreen(
+  modifier: Modifier = Modifier,
+  content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+  androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides RavenTheme.colors.title) {
+    androidx.compose.foundation.layout.Column(
+      modifier.fillMaxSize().background(RavenTheme.colors.bgMain),
+      content = content,
+    )
+  }
 }

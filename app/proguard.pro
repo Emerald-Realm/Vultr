@@ -17,3 +17,8 @@
 # AutoValue annotations are compile-time only; MediaPipe's classes keep references to them.
 -dontwarn com.google.auto.value.AutoValue
 -dontwarn com.google.auto.value.AutoValue$Builder
+
+# Protobuf lite (used by MediaPipe) finds message fields by name at runtime. Without this R8
+# removes or renames them, and Kokoro fails with "Field useStreamMode_ ... not found".
+-keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }
+-keep class com.google.mediapipe.tasks.** { *; }

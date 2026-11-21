@@ -31,12 +31,7 @@ fun ImportSettingsScreen() {
   val graph = remember { rootGraphAs<EbookGraph>() }
   val preferences = graph.ebookPreferences
   val enabled by preferences.enabledFormats.collectAsState()
-  Column(
-    Modifier
-      .fillMaxSize()
-      .statusBarsPadding()
-      .verticalScroll(rememberScrollState()),
-  ) {
+  RavenScreen(Modifier.verticalScroll(rememberScrollState())) {
     ScreenHeader("Book import", onBack = { graph.ebookNavigator.goBack() })
     Text("File types", Modifier.padding(horizontal = 20.dp), fontSize = 13.sp, color = RavenTheme.colors.caption)
     DocumentFormat.entries.filter { it.supported }.forEach { format ->

@@ -182,14 +182,14 @@ class AudiobookConverter(
             }
             segmentsFile(document, index).apply { parentFile?.mkdirs() }
               .writeText(json.encodeToString(ListSerializer(SpokenSegment.serializer()), segments))
-            record = record.copy(completedChapters = position + 1)
+            // Each finished chapter is usable at once, even if the job stops later.
+            record = record.copy(completedChapters = position + 1, status = "done")
             dao.putConversion(record)
+            dao.putMembership(LibraryMembership(document.id, Libraries.AUDIOBOOK, System.currentTimeMillis()))
+            registerLibraryRoot()
+            mediaScanTrigger.scan(restartIfScanning = true)
           }
         }
-        dao.putConversion(record.copy(status = "done"))
-        dao.putMembership(LibraryMembership(document.id, Libraries.AUDIOBOOK, System.currentTimeMillis()))
-        registerLibraryRoot()
-        mediaScanTrigger.scan(restartIfScanning = true)
         mutableState(document.id).value = ConversionState.Done(Uri.fromFile(folder).toString())
       } catch (e: kotlinx.coroutines.CancellationException) {
         throw e

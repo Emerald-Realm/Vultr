@@ -81,6 +81,13 @@ internal object ReaderHtml {
           Raven.onPosition(pages() <= 1 ? 1 : p / (pages() - 1));
         }
         window.addEventListener('load', function() { go(Math.round($startFraction * (pages() - 1))); });
+        var sx = 0, sy = 0, st = 0;
+        document.addEventListener('touchstart', function(e) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now(); }, {passive: true});
+        document.addEventListener('touchend', function(e) {
+          var dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+          if (Date.now() - st < 600 && Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) { if (dx < 0) { if (page() < pages() - 1) go(page() + 1); else Raven.nextChapter(); } else { if (page() > 0) go(page() - 1); else Raven.previousChapter(); } }
+        }, {passive: true});
+
         document.addEventListener('click', function(e) {
           var x = e.clientX / window.innerWidth;
           if (x < 0.3) { if (page() > 0) go(page() - 1); else Raven.previousChapter(); }
@@ -94,6 +101,13 @@ internal object ReaderHtml {
       (function() {
         function max() { return Math.max(1, document.documentElement.scrollHeight - window.innerHeight); }
         window.addEventListener('load', function() { window.scrollTo(0, $startFraction * max()); });
+        var sx = 0, sy = 0, st = 0;
+        document.addEventListener('touchstart', function(e) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now(); }, {passive: true});
+        document.addEventListener('touchend', function(e) {
+          var dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+          if (Date.now() - st < 600 && Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) { if (dx < 0) Raven.nextChapter(); else Raven.previousChapter(); }
+        }, {passive: true});
+
         var timer;
         window.addEventListener('scroll', function() {
           clearTimeout(timer);

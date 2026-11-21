@@ -94,7 +94,7 @@ private fun MyLibraryHeader(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(
-      text = "My Library",
+      text = "Audiobook Library",
       fontSize = 24.sp,
       fontWeight = FontWeight.Medium,
       letterSpacing = (-0.12).sp,
