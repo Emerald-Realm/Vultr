@@ -100,6 +100,20 @@ android {
         abiFilters += listOf("arm64-v8a")
       }
     }
+    // A test build that runs like the store release (optimized, not debuggable), so taps and
+    // animations feel the same as for users. It installs beside the store app as "Raven [Test]".
+    create("staging") {
+      initWith(getByName("release"))
+      signingConfig = signingConfigs.getByName("debug")
+      applicationIdSuffix = ".debug"
+      versionNameSuffix = "-test"
+      isDebuggable = false
+      matchingFallbacks += listOf("release")
+      ndk {
+        abiFilters.clear()
+        abiFilters += listOf("arm64-v8a")
+      }
+    }
     all {
       setProguardFiles(
         listOf(
@@ -163,6 +177,9 @@ android {
     // Debug APKs are copied to a phone by hand, so their file size matters more than install
     // speed: keep native code compressed inside the APK.
     onVariants(selector().withBuildType("debug")) { variant ->
+      variant.packaging.jniLibs.useLegacyPackaging.set(true)
+    }
+    onVariants(selector().withBuildType("staging")) { variant ->
       variant.packaging.jniLibs.useLegacyPackaging.set(true)
     }
     onVariants(selector().withBuildType("release")) { variant ->

@@ -141,6 +141,11 @@ class AndroidPlayerController(
       return true
     }
     val book = bookRepository.get(bookId) ?: return false
+    // Loading a book must never start it. Media3 keeps playWhenReady from earlier playback, so
+    // warming up a book (book details, player screen) or reloading one whose chapters changed
+    // (audiobooks made from e-books) would otherwise start playing on its own. play() starts
+    // playback explicitly after this.
+    controller.playWhenReady = false
     controller.setMediaItem(mediaItemProvider.mediaItem(book))
     controller.prepare()
     return true

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Button
@@ -64,6 +65,7 @@ fun ConvertToAudiobookSheet(
   val savedVoices by graph.savedVoices.voices.collectAsState()
   val consented by graph.ebookPreferences.conversionConsent.collectAsState()
   val playing by previewer.playing.collectAsState()
+  val loading by previewer.loading.collectAsState()
   var chapters by remember { mutableStateOf<List<String>>(emptyList()) }
   var converted by remember { mutableStateOf(setOf<Int>()) }
   var voiceKey by remember { mutableStateOf<String?>(null) }
@@ -148,7 +150,11 @@ fun ConvertToAudiobookSheet(
             Text(voice.name, fontSize = 14.sp, color = if (ready) RavenTheme.colors.title else RavenTheme.colors.caption)
             Text(if (ready) voice.detail else "Download its model in Voices", fontSize = 12.sp, color = RavenTheme.colors.caption)
           }
-          IconAction(
+          if (loading == voice.key) {
+            androidx.compose.foundation.layout.Box(Modifier.padding(12.dp), contentAlignment = Alignment.Center) {
+              androidx.compose.material3.CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = RavenTheme.colors.primary)
+            }
+          } else IconAction(
             if (playing == voice.key) UiR.drawable.ic_mage_stop_circle else UiR.drawable.ic_mage_play_circle,
             "Preview with this book",
             enabled = ready,
