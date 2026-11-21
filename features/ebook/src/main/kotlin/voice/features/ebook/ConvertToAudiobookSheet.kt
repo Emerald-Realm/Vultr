@@ -1,6 +1,5 @@
 package voice.features.ebook
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -91,7 +90,6 @@ fun ConvertToAudiobookSheet(
       Modifier
         .fillMaxWidth()
         .navigationBarsPadding()
-        .animateContentSize(androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)))
         .padding(horizontal = 24.dp)
         .padding(bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -122,7 +120,12 @@ fun ConvertToAudiobookSheet(
             progress = { (current.chapter - 1 + current.chapterProgress) / current.totalChapters },
             modifier = Modifier.fillMaxWidth(),
           )
-          OutlinedButton(onClick = { converter.cancel(document.id) }, modifier = Modifier.fillMaxWidth()) { Text("Stop") }
+          Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = { converter.cancel(document.id) }, modifier = Modifier.weight(1f)) {
+              Text("Stop", color = RavenTheme.colors.title)
+            }
+            Button(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Continue in background") }
+          }
           return@Column
         }
         is ConversionState.Done -> {

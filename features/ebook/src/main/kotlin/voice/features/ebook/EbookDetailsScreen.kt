@@ -70,6 +70,8 @@ fun EbookDetailsScreen(documentId: String) {
   RavenScreen {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
       IconAction(UiR.drawable.ic_mage_arrow_left, "Back") { graph.ebookNavigator.goBack() }
+      Spacer(Modifier.weight(1f))
+      IconAction(UiR.drawable.ic_mage_dots, "Edit book") { graph.ebookNavigator.goTo(Destination.EbookEdit(documentId)) }
     }
     val doc = current ?: return@RavenScreen
     val audiobookId = converter.audiobookFolderUri(doc)?.takeIf { converted.isNotEmpty() }?.let { BookId(it) }
@@ -151,6 +153,20 @@ fun EbookDetailsScreen(documentId: String) {
           }
         }
       }
+      doc.description?.takeIf { it.isNotBlank() }?.let { description ->
+        item {
+          var expanded by remember { mutableStateOf(false) }
+          Column {
+            Text(description, style = MaterialTheme.typography.bodyLarge, maxLines = if (expanded) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
+            Text(
+              if (expanded) "Read less" else "Read more",
+              Modifier.padding(top = 4.dp).clickable { expanded = !expanded },
+              fontWeight = FontWeight.Bold,
+              style = MaterialTheme.typography.bodyLarge,
+            )
+          }
+        }
+      }
       item { Text("Chapters", style = MaterialTheme.typography.titleLarge) }
       itemsIndexed(chapters) { index, title ->
         Column(Modifier.fillMaxWidth().clickable { openReader(index) }) {
@@ -169,13 +185,11 @@ fun EbookDetailsScreen(documentId: String) {
               overflow = TextOverflow.Ellipsis,
               color = if (index == progress?.chapterIndex) RavenTheme.colors.primary else RavenTheme.colors.title,
             )
-            if (index in converted) {
-              MageIcon(UiR.drawable.ic_mage_heaphone, "Has audio", size = 18.dp, tint = RavenTheme.colors.caption)
-            } else {
-              IconAction(UiR.drawable.ic_mage_sound_waves, "Make audio for this chapter", tint = RavenTheme.colors.caption) {
-                convertChapter = index
-              }
-            }
+            ChapterAudioSlot(
+              hasAudio = index in converted,
+              onPlay = { scope.launch { playChapterAudio(graph, doc, index) } },
+              onMake = { convertChapter = index },
+            )
           }
           Spacer(Modifier.height(10.dp))
           HorizontalDivider(color = RavenTheme.colors.borderMild)

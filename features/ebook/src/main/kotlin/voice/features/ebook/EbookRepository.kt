@@ -199,6 +199,8 @@ class EbookRepository(
     }.also { onProgress(files.size, files.size) }
   }
 
+  fun extensionsOf(format: DocumentFormat): List<String> = formatExtensions(format)
+
   private fun formatExtensions(format: DocumentFormat): List<String> = when (format) {
     DocumentFormat.PDF -> listOf("pdf")
     DocumentFormat.EPUB -> listOf("epub")
@@ -228,6 +230,14 @@ class EbookRepository(
         lastOpenedAt = current?.lastOpenedAt ?: System.currentTimeMillis(),
       ),
     )
+  }
+
+  suspend fun updateDocument(
+    documentId: String,
+    update: (SourceDocument) -> SourceDocument,
+  ) {
+    val current = dao.document(documentId) ?: return
+    dao.putDocument(update(current))
   }
 
   suspend fun removeFromEbookLibrary(documentId: String) {

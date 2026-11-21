@@ -119,6 +119,13 @@ sealed interface Destination {
     }
 
     @Serializable
+    data class EbookEdit(
+        val documentId: String,
+    ) : Compose {
+        override val trackingName: String get() = "EbookEdit"
+    }
+
+    @Serializable
     data class EbookReader(
         val documentId: String,
     ) : Compose {

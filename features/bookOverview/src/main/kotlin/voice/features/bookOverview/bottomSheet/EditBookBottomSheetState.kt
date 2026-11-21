@@ -12,7 +12,7 @@ enum class BottomSheetItem(
   val destructive: Boolean = false,
 ) {
   BookCategoryMarkAsNotStarted("Mark as Not Started", UiR.drawable.ic_mage_book),
-  BookCategoryMarkAsCompleted("Mark as Completed", UiR.drawable.ic_mage_check),
+  BookCategoryMarkAsCompleted("Mark as Completed", UiR.drawable.ic_mage_check_circle),
   EditBook("Edit Book", UiR.drawable.ic_mage_edit),
   DeleteBook("Delete Book", UiR.drawable.ic_mage_trash, destructive = true),
 }
