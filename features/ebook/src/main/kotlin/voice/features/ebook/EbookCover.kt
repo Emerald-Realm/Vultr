@@ -42,7 +42,8 @@ fun EbookCover(
       .background(fallbackBrush(document.title)),
     contentAlignment = Alignment.Center,
   ) {
-    val path = document.coverPath?.takeIf { File(it).exists() }
+    // Checked once per cover, not on every frame.
+    val path = androidx.compose.runtime.remember(document.coverPath) { document.coverPath?.takeIf { File(it).exists() } }
     if (path == null) {
       Text(
         text = document.title,

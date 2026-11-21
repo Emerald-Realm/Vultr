@@ -36,6 +36,16 @@ class EbookPreferences(context: Context) {
     _librariesGuideSeen.value = true
   }
 
+  private val _sort = MutableStateFlow(
+    EbookSort.entries.firstOrNull { it.name == preferences.getString(KEY_SORT, null) } ?: EbookSort.Recent,
+  )
+  val sort: StateFlow<EbookSort> = _sort
+
+  fun setSort(sort: EbookSort) {
+    preferences.edit().putString(KEY_SORT, sort.name).apply()
+    _sort.value = sort
+  }
+
   fun setLibraryMode(mode: LibraryMode) {
     preferences.edit().putString(KEY_LIBRARY_MODE, mode.name).apply()
     _libraryMode.value = mode
@@ -81,8 +91,16 @@ class EbookPreferences(context: Context) {
     const val KEY_LAST_LIBRARY = "last_library"
     const val KEY_LIBRARY_MODE = "library_mode"
     const val KEY_GUIDE_SEEN = "libraries_guide_seen"
+    const val KEY_SORT = "ebook_sort"
     const val KEY_CONVERSION_CONSENT = "conversion_consent_v1"
   }
+}
+
+enum class EbookSort(val label: String) {
+  Recent("Recently read"),
+  Title("Title"),
+  Author("Author"),
+  Added("Recently added"),
 }
 
 /** The home library value for the combined masonry library. */

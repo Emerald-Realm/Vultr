@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import voice.core.data.ebook.AudiobookConversion
 import voice.core.data.ebook.EbookDao
@@ -69,6 +70,15 @@ sealed interface ConversionState {
   data class Failed(val message: String) : ConversionState
 }
 
+/** Which voice made a chapter's audio, shown in the conversion history. */
+@Serializable
+data class ChapterVoice(
+  val voiceKey: String,
+  val voiceName: String,
+  val voiceDetail: String,
+  val madeAt: Long,
+)
+
 /** One spoken piece of a chapter, for read-along. */
 @Serializable
 data class SpokenSegment(
@@ -90,6 +100,7 @@ class AudiobookConverter(
   private val audiobookFolders: AudiobookFolders,
   private val mediaScanTrigger: MediaScanTrigger,
   private val synthesizerFactory: SynthesizerFactory,
+  private val bookRepository: voice.core.data.repo.BookRepository,
 ) {
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -137,6 +148,52 @@ class AudiobookConverter(
     ?.let { runCatching { json.decodeFromString(ListSerializer(SpokenSegment.serializer()), it.readText()) }.getOrNull() }
     .orEmpty()
 
+  /** The voice each chapter was made with, by chapter index. */
+  fun chapterVoices(documentId: String): Map<Int, ChapterVoice> = voicesFile(documentId).takeIf { it.exists() }
+    ?.let { runCatching { json.decodeFromString(VOICES_SERIALIZER, it.readText()) }.getOrNull() }
+    .orEmpty()
+
+  /** Books with a conversion running now. */
+  fun running(): List<String> = synchronized(states) { states.filterValues { it.value is ConversionState.Running }.keys.toList() }
+
+  private fun voicesFile(documentId: String) = File(context.filesDir, "read-along/$documentId/voices.json")
+
+  private fun recordVoice(
+    documentId: String,
+    index: Int,
+    voice: SavedVoice,
+  ) {
+    val updated = chapterVoices(documentId) + (index to ChapterVoice(voice.key, voice.name, voice.detail, System.currentTimeMillis()))
+    voicesFile(documentId).apply { parentFile?.mkdirs() }.writeText(json.encodeToString(VOICES_SERIALIZER, updated))
+  }
+
+  /**
+   * The scanner reads no author or narrator from generated audio, so Raven sets them: the
+   * book's author, and the voice (or voices) that read it as the narrator.
+   */
+  private fun tagAudiobook(
+    document: SourceDocument,
+    folderUri: String,
+  ) {
+    scope.launch {
+      val bookId = voice.core.data.BookId(folderUri)
+      repeat(60) {
+        if (bookRepository.get(bookId) != null) {
+          val narrators = chapterVoices(document.id).values.map { it.voiceName }.distinct().joinToString(", ")
+          bookRepository.updateBook(bookId) { content ->
+            content.copy(
+              name = document.title,
+              author = document.author ?: content.author,
+              narrator = narrators.ifBlank { content.narrator },
+            )
+          }
+          return@launch
+        }
+        delay(500)
+      }
+    }
+  }
+
   fun cancel(documentId: String) {
     jobs.remove(documentId)?.cancel()
     mutableState(documentId).value = ConversionState.Idle
@@ -182,12 +239,14 @@ class AudiobookConverter(
             }
             segmentsFile(document, index).apply { parentFile?.mkdirs() }
               .writeText(json.encodeToString(ListSerializer(SpokenSegment.serializer()), segments))
+            recordVoice(document.id, index, voice)
             // Each finished chapter is usable at once, even if the job stops later.
             record = record.copy(completedChapters = position + 1, status = "done")
             dao.putConversion(record)
             dao.putMembership(LibraryMembership(document.id, Libraries.AUDIOBOOK, System.currentTimeMillis()))
             registerLibraryRoot()
             mediaScanTrigger.scan(restartIfScanning = true)
+            tagAudiobook(document, Uri.fromFile(folder).toString())
           }
         }
         mutableState(document.id).value = ConversionState.Done(Uri.fromFile(folder).toString())
@@ -333,6 +392,11 @@ class AudiobookConverter(
   private fun safeName(text: String): String = text.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().take(60).ifBlank { "Book" }
 
   internal companion object {
+    private val VOICES_SERIALIZER = kotlinx.serialization.builtins.MapSerializer(
+      Int.serializer(),
+      ChapterVoice.serializer(),
+    )
+
     const val PDF_PAGES_PER_SECTION = 10
 
     fun htmlToSpeechText(html: String): String = html

@@ -92,9 +92,7 @@ private fun Settings(
         },
         topBar = {
             TopAppBar(
-                colors =
-                    androidx.compose.material3.TopAppBarDefaults
-                        .topAppBarColors(containerColor = RavenTheme.colors.bgMain),
+                colors = voice.core.ui.ravenTopAppBarColors(),
                 title = {
                     Text(
                         text = "Settings",

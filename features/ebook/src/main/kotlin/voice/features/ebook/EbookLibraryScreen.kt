@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -96,8 +97,8 @@ fun EbookLibraryScreen() {
   val graph = remember { rootGraphAs<EbookGraph>() }
   val repository = graph.ebookRepository
   val scope = rememberCoroutineScope()
-  val documents by remember { repository.documents(Libraries.EBOOK) }.collectAsState(initial = null)
-  val progress by remember { repository.progress() }.collectAsState(initial = emptyList())
+  val documents by remember { repository.documents(Libraries.EBOOK) }.collectAsState()
+  val progress by remember { repository.progress() }.collectAsState()
   val conversions by remember { graph.audiobookConverter.allConversions() }.collectAsState(initial = emptyList())
   val prefs by remember { graph.ebookInterfacePreferences.data }.collectAsState(initial = InterfacePreferences())
   val enabledFormats by graph.ebookPreferences.enabledFormats.collectAsState()
@@ -108,6 +109,8 @@ fun EbookLibraryScreen() {
   var actionsFor by remember { mutableStateOf<SourceDocument?>(null) }
   var convertFor by remember { mutableStateOf<SourceDocument?>(null) }
   var addMenu by remember { mutableStateOf(false) }
+  var sorting by remember { mutableStateOf(false) }
+  val sort by graph.ebookPreferences.sort.collectAsState()
 
   val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
     if (uris.isNotEmpty()) picked = PickedSource.Files(uris)
@@ -205,6 +208,35 @@ fun EbookLibraryScreen() {
 
   convertFor?.let { document -> ConvertToAudiobookSheet(document, onDismiss = { convertFor = null }) }
 
+  if (sorting) {
+    ModalBottomSheet(
+      onDismissRequest = { sorting = false },
+      containerColor = RavenTheme.colors.bgMain,
+      contentColor = RavenTheme.colors.title,
+      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+      Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
+        Text("Sort", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
+        EbookSort.entries.forEach { option ->
+          Row(
+            Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(12.dp))
+              .clickable {
+                graph.ebookPreferences.setSort(option)
+                sorting = false
+              }
+              .padding(horizontal = 12.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(option.label, Modifier.weight(1f), fontSize = 15.sp, color = if (option == sort) RavenTheme.colors.primary else RavenTheme.colors.title)
+            if (option == sort) MageIcon(UiR.drawable.ic_mage_check, null, size = 20.dp, tint = RavenTheme.colors.primary)
+          }
+        }
+      }
+    }
+  }
+
   actionsFor?.let { document ->
     val audiobook = conversions.firstOrNull { it.documentId == document.id && it.status == "done" }
     ModalBottomSheet(
@@ -236,6 +268,19 @@ fun EbookLibraryScreen() {
           actionsFor = null
           convertFor = document
         }
+        val read = progress.firstOrNull { it.documentId == document.id }?.progress ?: 0f
+        if (read < 0.98f) {
+          SheetAction(UiR.drawable.ic_mage_check_circle, "Mark as completed") {
+            actionsFor = null
+            scope.launch { repository.markProgress(document, finished = true) }
+          }
+        }
+        if (read > 0f) {
+          SheetAction(UiR.drawable.ic_mage_refresh, "Mark as not started") {
+            actionsFor = null
+            scope.launch { repository.markProgress(document, finished = false) }
+          }
+        }
         SheetAction(UiR.drawable.ic_mage_trash, "Remove from E-book Library") {
           actionsFor = null
           scope.launch { repository.removeFromEbookLibrary(document.id) }
@@ -254,6 +299,10 @@ fun EbookLibraryScreen() {
         Spacer(Modifier.width(4.dp))
         MageIcon(UiR.drawable.ic_mage_chevron_down, null, size = 20.dp)
       }
+      IconButton(onClick = { sorting = true }, modifier = Modifier.size(40.dp)) {
+        voice.core.ui.DesignIcon("library_fluent_arrow_sort24_regular", "Sort", Modifier.size(24.dp), RavenTheme.colors.title)
+      }
+      IconAction(UiR.drawable.ic_mage_sound_waves, "Audiobook making") { graph.ebookNavigator.goTo(Destination.Conversions) }
       IconAction(UiR.drawable.ic_mage_plus, "Import books") { addMenu = true }
       // Without the bottom dock (minimal interface), Settings must still be one tap away.
       if (prefs.mode != voice.core.data.InterfaceMode.DEFAULT) {
@@ -283,7 +332,12 @@ fun EbookLibraryScreen() {
       val category = ReadingCategory.entries[page]
       val books = list.filter { progressById[it.id].category() == category }
         .let { inCategory ->
-          if (category == ReadingCategory.NotStarted) inCategory else inCategory.sortedByDescending { progressById[it.id]?.lastOpenedAt }
+          when (sort) {
+            EbookSort.Recent -> inCategory.sortedByDescending { progressById[it.id]?.lastOpenedAt ?: it.addedAt }
+            EbookSort.Title -> inCategory.sortedBy { it.title.lowercase() }
+            EbookSort.Author -> inCategory.sortedBy { it.author?.lowercase() ?: "\uFFFF" }
+            EbookSort.Added -> inCategory.sortedByDescending { it.addedAt }
+          }
         }
       if (books.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

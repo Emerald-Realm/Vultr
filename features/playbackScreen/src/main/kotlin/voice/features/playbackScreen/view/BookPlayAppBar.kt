@@ -18,6 +18,7 @@ internal fun BookPlayAppBar(
   onCloseClick: () -> Unit,
 ) {
   CenterAlignedTopAppBar(
+    colors = voice.core.ui.ravenTopAppBarColors(),
     navigationIcon = { CloseIcon(onCloseClick) },
     title = {},
     actions = {

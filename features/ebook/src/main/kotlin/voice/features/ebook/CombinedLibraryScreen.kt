@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
@@ -85,10 +86,14 @@ fun CombinedLibraryScreen() {
   val graph = remember { rootGraphAs<EbookGraph>() }
   val scope = rememberCoroutineScope()
   val audiobooks by remember { graph.ebookBookRepository.flow() }.collectAsState(initial = emptyList())
-  val documents by remember { graph.ebookRepository.documents(Libraries.EBOOK) }.collectAsState(initial = emptyList())
-  val progress by remember { graph.ebookRepository.progress() }.collectAsState(initial = emptyList())
+  val documents by remember { graph.ebookRepository.documents(Libraries.EBOOK) }.collectAsState()
+  val progress by remember { graph.ebookRepository.progress() }.collectAsState()
   val prefs by remember { graph.ebookInterfacePreferences.data }.collectAsState(initial = voice.core.data.InterfacePreferences())
   var choosingLibrary by remember { mutableStateOf(false) }
+  var actionsFor by remember { mutableStateOf<LibraryItem?>(null) }
+  actionsFor?.let { item ->
+    ItemActionsSheet(item, onDismiss = { actionsFor = null })
+  }
   if (choosingLibrary) LibraryChooserSheet("together") { choosingLibrary = false }
 
   val progressById = progress.associateBy { it.documentId }
@@ -129,7 +134,7 @@ fun CombinedLibraryScreen() {
       val category = ReadingCategory.entries[page]
       val items = remember(audiobooks, documents, progress, category) {
         val audio = audiobooks.filter { it.readingCategory() == category }.map { LibraryItem.Audio(it) }
-        val reading = documents.filter { progressById[it.id].category() == category }.map { document ->
+        val reading = documents.orEmpty().filter { progressById[it.id].category() == category }.map { document ->
           val readingProgress = progressById[document.id]
           LibraryItem.Reading(document, readingProgress?.progress ?: 0f, readingProgress?.lastOpenedAt ?: document.addedAt)
         }
@@ -138,7 +143,7 @@ fun CombinedLibraryScreen() {
       if (items.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Nothing here", color = RavenTheme.colors.caption) }
       } else {
-        MixedShelf(items, prefs.layout, onOpen = { item ->
+        MixedShelf(items, prefs.layout, onLongPress = { actionsFor = it }, onOpen = { item ->
           when (item) {
             is LibraryItem.Audio -> graph.ebookNavigator.goTo(Destination.BookDetails(item.book.id))
             is LibraryItem.Reading -> graph.ebookNavigator.goTo(Destination.EbookDetails(item.document.id))
@@ -153,17 +158,19 @@ fun CombinedLibraryScreen() {
  * Audiobooks are square and e-books are portrait. Grids become masonry so both keep their shape;
  * shelves stand covers of different heights on one plank, bottom-aligned like real books.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MixedShelf(
   items: List<LibraryItem>,
   layout: LibraryLayout,
   onOpen: (LibraryItem) -> Unit,
+  onLongPress: (LibraryItem) -> Unit,
 ) {
   val padding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 140.dp)
   when (layout) {
     LibraryLayout.ROW -> LazyColumn(Modifier.fillMaxSize(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
       items(items, key = { it.key }) { item ->
-        Row(Modifier.fillMaxWidth().clickable { onOpen(item) }, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(item) }, onLongClick = { onLongPress(item) }), verticalAlignment = Alignment.CenterVertically) {
           Box(Modifier.width(64.dp)) { MixedCover(item, Modifier.fillMaxWidth()) }
           Spacer(Modifier.width(14.dp))
           Column(Modifier.weight(1f)) { TileText(item.title, item.author) }
@@ -183,7 +190,7 @@ private fun MixedShelf(
                   horizontalArrangement = Arrangement.spacedBy(16.dp),
                   verticalAlignment = Alignment.Bottom,
                 ) {
-                  row.forEach { item -> Box(Modifier.weight(1f).clickable { onOpen(item) }) { MixedCover(item, Modifier.fillMaxWidth()) } }
+                  row.forEach { item -> Box(Modifier.weight(1f).combinedClickable(onClick = { onOpen(item) }, onLongClick = { onLongPress(item) })) { MixedCover(item, Modifier.fillMaxWidth()) } }
                   repeat(2 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
               }
@@ -210,7 +217,7 @@ private fun MixedShelf(
       items(items, key = { it.key }) { item ->
         val card = layout == LibraryLayout.CARD
         Surface(
-          modifier = Modifier.clickable { onOpen(item) },
+          modifier = Modifier.combinedClickable(onClick = { onOpen(item) }, onLongClick = { onLongPress(item) }),
           shape = RoundedCornerShape(if (card) 14.dp else 0.dp),
           color = if (card) RavenTheme.colors.bgSecondary else androidx.compose.ui.graphics.Color.Transparent,
         ) {
@@ -284,4 +291,68 @@ private fun TileText(
 ) {
   Text(title, Modifier.padding(top = 6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyLarge, color = RavenTheme.colors.title)
   author?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = RavenTheme.colors.caption) }
+}
+
+/** Long-press actions in All Books, the same for audiobooks and e-books. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun ItemActionsSheet(
+  item: LibraryItem,
+  onDismiss: () -> Unit,
+) {
+  val graph = remember { rootGraphAs<EbookGraph>() }
+  val scope = rememberCoroutineScope()
+  androidx.compose.material3.ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    containerColor = RavenTheme.colors.bgMain,
+    contentColor = RavenTheme.colors.title,
+    sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+  ) {
+    Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
+      Text(item.title, Modifier.padding(12.dp), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      ActionRow(UiR.drawable.ic_mage_check_circle, "Mark as completed") {
+        onDismiss()
+        scope.launch {
+          when (item) {
+            is LibraryItem.Audio -> graph.ebookBookRepository.updateBook(item.book.id) { content ->
+              val last = item.book.chapters.last()
+              content.copy(currentChapter = last.id, positionInChapter = last.duration)
+            }
+            is LibraryItem.Reading -> graph.ebookRepository.markProgress(item.document, finished = true)
+          }
+        }
+      }
+      ActionRow(UiR.drawable.ic_mage_refresh, "Mark as not started") {
+        onDismiss()
+        scope.launch {
+          when (item) {
+            is LibraryItem.Audio -> graph.ebookBookRepository.updateBook(item.book.id) { content ->
+              content.copy(currentChapter = item.book.chapters.first().id, positionInChapter = 0L)
+            }
+            is LibraryItem.Reading -> graph.ebookRepository.markProgress(item.document, finished = false)
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun ActionRow(
+  icon: Int,
+  label: String,
+  onClick: () -> Unit,
+) {
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(12.dp))
+      .clickable(onClick = onClick)
+      .padding(horizontal = 12.dp, vertical = 14.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    MageIcon(icon, null, size = 22.dp)
+    Spacer(Modifier.width(16.dp))
+    Text(label, fontSize = 15.sp, color = RavenTheme.colors.title)
+  }
 }
