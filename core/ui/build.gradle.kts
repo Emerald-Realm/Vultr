@@ -9,6 +9,7 @@ android {
 }
 
 dependencies {
+  implementation(libs.coil.svg)
   api(libs.datastore)
   implementation(libs.appCompat)
   implementation(projects.core.data.api)

@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.Stable
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,6 +49,24 @@ import voice.core.data.BookId
 import voice.features.bookOverview.overview.BookOverviewItemViewState
 import voice.core.ui.R as UiR
 
+/** Titles in the same row share a height: two lines only when a title in that row wraps. */
+@Stable
+internal class RowTitleLines {
+  private val wrapping = mutableStateMapOf<BookId, Boolean>()
+
+  fun minLines(row: List<BookId>): Int = if (row.any { wrapping[it] == true }) 2 else 1
+
+  fun report(
+    id: BookId,
+    wraps: Boolean,
+  ) {
+    if (wrapping[id] != wraps) wrapping[id] = wraps
+  }
+}
+
+@Composable
+internal fun rememberRowTitleLines(): RowTitleLines = remember { RowTitleLines() }
+
 @Composable
 internal fun GridBooks(
   entries: List<Pair<BookId, State<BookOverviewItemViewState>>>,
@@ -57,6 +79,7 @@ internal fun GridBooks(
   showPermissionBugCard: Boolean,
   onPermissionBugCardClick: () -> Unit,
 ) {
+  val titleLines = rememberRowTitleLines()
   LazyVerticalGrid(
     modifier = Modifier.fillMaxSize(),
     columns = GridCells.Fixed(columns),
@@ -82,11 +105,12 @@ internal fun GridBooks(
           color = RavenTheme.colors.subTitle,
         )
       }
-      items(
+      val rows = monthBooks.map { it.first }.chunked(columns)
+      itemsIndexed(
         items = monthBooks,
-        key = { (bookId, _) -> bookId.value },
-        contentType = { "item" },
-      ) { (_, bookState) ->
+        key = { _, (bookId, _) -> bookId.value },
+        contentType = { _, _ -> "item" },
+      ) { index, (_, bookState) ->
         val book = bookState.value
         GridBook(
           book = book,
@@ -94,6 +118,8 @@ internal fun GridBooks(
           onBookLongClick = onBookLongClick,
           onPlayClick = onPlayClick,
           playing = book.id == currentBookId && isPlaying,
+          titleMinLines = titleLines.minLines(rows[index / columns]),
+          onTitleWraps = { titleLines.report(book.id, it) },
         )
       }
     }
@@ -110,6 +136,8 @@ internal fun GridBook(
   onBookLongClick: (BookId) -> Unit,
   playing: Boolean = false,
   onPlayClick: ((BookId) -> Unit)? = null,
+  titleMinLines: Int = 1,
+  onTitleWraps: (Boolean) -> Unit = {},
 ) {
   Column(
     modifier = Modifier
@@ -149,13 +177,16 @@ internal fun GridBook(
 
     Text(
       text = book.name,
+      style = MaterialTheme.typography.bodyMedium.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Heading),
       fontSize = 14.sp,
       lineHeight = 16.sp,
       fontWeight = FontWeight.Medium,
       letterSpacing = (-0.07).sp,
       color = MaterialTheme.colorScheme.onSurface,
+      minLines = titleMinLines,
       maxLines = 2,
       overflow = TextOverflow.Ellipsis,
+      onTextLayout = { onTitleWraps(it.lineCount > 1) },
     )
 
     book.author?.let {
@@ -210,11 +241,11 @@ internal fun PlayBadge(
       if (playing) {
         PlayingIndicator(modifier = Modifier.size(14.dp))
       } else {
-        Icon(
-          painter = painterResource(UiR.drawable.ic_mage_heaphone),
-          contentDescription = null,
-          tint = Color.White,
-          modifier = Modifier.size(14.dp),
+        voice.core.ui.DesignIcon(
+          "library_mage_heaphone_fill",
+          null,
+          Modifier.size(14.dp),
+          Color.White,
         )
       }
     }

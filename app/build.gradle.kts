@@ -12,6 +12,7 @@ plugins {
 }
 
 android {
+  ndkVersion = "27.1.12297006"
 
   namespace = "voice.app"
 
@@ -28,8 +29,8 @@ android {
   defaultConfig {
     applicationId = "io.github.emeraldrealm.raven"
     // versionName is user-facing; versionCode must be a unique integer for Play
-    versionName = providers.gradleProperty("voice.versionName").orNull ?: "1.7"
-    versionCode = providers.gradleProperty("voice.versionCode").orNull?.toInt() ?: 8
+    versionName = providers.gradleProperty("voice.versionName").orNull ?: "1.9"
+    versionCode = providers.gradleProperty("voice.versionCode").orNull?.toInt() ?: 10
 
     testInstrumentationRunner = "voice.app.VoiceJUnitRunner"
   }
@@ -83,8 +84,8 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       ndk {
-        // Include native debug symbols in the AAB for Play Console crash/ANR analysis
-        debugSymbolLevel = "FULL"
+        // AndroidX dependencies retain function symbols, but not full debug information.
+        debugSymbolLevel = "SYMBOL_TABLE"
       }
     }
     getByName("debug") {
@@ -100,6 +101,7 @@ android {
         ),
       )
       buildConfigField(type = "Boolean", name = "INCLUDE_ANALYTICS", value = "false")
+      buildConfigField(type = "String", name = "GOOGLE_BOOKS_API_KEY", value = "\"${googleBooksApiKey()}\"")
     }
   }
 
@@ -179,6 +181,7 @@ dependencies {
   implementation(projects.features.settings)
   implementation(projects.features.folderPicker)
   implementation(projects.features.bookOverview)
+  implementation(projects.features.ebook)
   implementation(projects.core.search)
   implementation(projects.features.cover)
   implementation(projects.core.documentfile)
@@ -230,4 +233,16 @@ dependencies {
   androidTestImplementation(libs.compose.ui.testJunit)
   androidTestImplementation(libs.coroutines.test)
   androidTestUtil(libs.androidX.test.orchestrator)
+}
+
+// Read from ignored local.properties (googleBooksApiKey=...), a Gradle property, or the environment; never committed.
+fun googleBooksApiKey(): String {
+  val localFile = layout.settingsDirectory.file("local.properties").asFile
+  val local = Properties().apply { if (localFile.exists()) localFile.inputStream().use(::load) }
+  return (
+    providers.gradleProperty("raven.googleBooksApiKey").orNull
+      ?: local.getProperty("googleBooksApiKey")
+      ?: providers.environmentVariable("GOOGLE_BOOKS_API_KEY").orNull
+      ?: ""
+    ).trim().filter { it.isLetterOrDigit() || it == '-' || it == '_' }
 }

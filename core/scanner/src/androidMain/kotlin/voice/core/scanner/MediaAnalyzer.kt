@@ -185,12 +185,15 @@ internal class MediaAnalyzer(
     entry: ChapterFrame,
     builder: Metadata.Builder,
   ) {
-    repeat(entry.subFrameCount) { subFrameIndex ->
-      val subFrame = entry.getSubFrame(subFrameIndex)
-      if (subFrame is TextInformationFrame) {
-        builder.chapters.add(MarkData(startMs = entry.startTimeMs.toLong(), name = subFrame.values.first()))
-      }
-    }
+    // TIT2 is only recommended by the ID3 chapter spec, so untitled chapters are kept.
+    val title = (0 until entry.subFrameCount)
+      .map { entry.getSubFrame(it) }
+      .filterIsInstance<TextInformationFrame>()
+      .firstOrNull { it.id == "TIT2" }
+      ?.values
+      ?.firstOrNull()
+      ?.takeIf { it.isNotBlank() }
+    builder.chapters.add(MarkData(startMs = entry.startTimeMs.toLong(), name = title ?: ""))
   }
 
   private fun visitText(

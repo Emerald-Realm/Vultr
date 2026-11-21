@@ -51,6 +51,7 @@ import dev.zacsweers.metro.IntoSet
 import dev.zacsweers.metro.Provides
 import voice.core.common.rootGraphAs
 import voice.core.data.BookId
+import voice.core.scanner.ChapterReprocessState
 import voice.core.ui.RavenTheme
 import voice.navigation.Destination
 import voice.navigation.NavEntryProvider
@@ -79,28 +80,79 @@ fun EditBookScreen(bookId: BookId) {
     rootGraphAs<EditBookGraph>().editBookViewModelFactory.create(bookId)
   }
   val form = viewModel.form.value ?: return
+  val reprocess = viewModel.reprocess.value
+  if (reprocess is ChapterReprocessState.Preview) {
+    ChapterPreviewDialog(
+      preview = reprocess,
+      onSave = viewModel::saveReprocess,
+      onDiscard = viewModel::discardReprocess,
+    )
+  }
   EditBookContent(
     form = form,
+    chapterSection = {
+      viewModel.chapters.value?.let { summary ->
+        ChapterReprocessSection(
+          summary = summary,
+          state = reprocess,
+          onReprocess = viewModel::reprocessChapters,
+          onFindFromLongPauses = viewModel::findChaptersFromLongPauses,
+          onCancel = viewModel::cancelReprocess,
+          onUseLongPauses = viewModel::useLongPauseChapters,
+        )
+      }
+    },
+    lookup = viewModel.lookup.value,
     onBack = viewModel::onBack,
     onSave = viewModel::save,
     onPickCover = viewModel::onPickCover,
     onDownloadCover = viewModel::onDownloadCover,
+    onFindDescription = viewModel::findDescription,
+    onNextSuggestion = viewModel::showNextSuggestion,
+    onDismissSuggestion = viewModel::dismissSuggestion,
+    onSaveDescription = viewModel::saveDescription,
   )
 }
 
 @Composable
 private fun EditBookContent(
   form: EditBookForm,
+  chapterSection: @Composable () -> Unit,
+  lookup: DescriptionLookupState,
   onBack: () -> Unit,
   onSave: (String, String, String, String) -> Unit,
   onPickCover: (Uri) -> Unit,
   onDownloadCover: () -> Unit,
+  onFindDescription: (title: String, author: String) -> Unit,
+  onNextSuggestion: () -> Unit,
+  onDismissSuggestion: () -> Unit,
+  onSaveDescription: (String) -> Unit,
 ) {
   var title by remember { mutableStateOf(form.title) }
   var author by remember { mutableStateOf(form.author) }
   var date by remember { mutableStateOf(form.date) }
   var description by remember { mutableStateOf(form.description) }
   var showCoverMenu by remember { mutableStateOf(false) }
+  var editingDescription by remember { mutableStateOf(false) }
+
+  if (editingDescription) {
+    DescriptionEditorSheet(
+      initial = description,
+      lookup = lookup,
+      onFind = { onFindDescription(title.ifBlank { form.title }, author) },
+      onNextSuggestion = onNextSuggestion,
+      onDismissSuggestion = onDismissSuggestion,
+      onSave = {
+        description = it.trim()
+        onSaveDescription(it)
+        editingDescription = false
+      },
+      onClose = {
+        onDismissSuggestion()
+        editingDescription = false
+      },
+    )
+  }
 
   val galleryLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.GetContent(),
@@ -191,7 +243,9 @@ private fun EditBookContent(
       Spacer(Modifier.height(16.dp))
       EditField("Date", date) { date = it }
       Spacer(Modifier.height(16.dp))
-      EditField("Description", description, singleLine = false) { description = it }
+      DescriptionField(description) { editingDescription = true }
+      Spacer(Modifier.height(16.dp))
+      chapterSection()
       Spacer(Modifier.height(24.dp))
     }
 
@@ -261,5 +315,49 @@ private fun EditField(
       singleLine = singleLine,
       shape = RoundedCornerShape(12.dp),
     )
+  }
+}
+
+@Composable
+private fun DescriptionField(
+  description: String,
+  onEdit: () -> Unit,
+) {
+  Column {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Text(
+        text = "Description",
+        modifier = Modifier.weight(1f),
+        fontSize = 12.sp,
+        letterSpacing = (-0.06).sp,
+        color = RavenTheme.colors.caption,
+      )
+      Text(
+        text = if (description.isBlank()) "Add" else "Edit",
+        modifier = Modifier.clickable(onClick = onEdit).padding(4.dp),
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Medium,
+        color = RavenTheme.colors.primary,
+      )
+    }
+    Spacer(Modifier.height(4.dp))
+    Surface(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clickable(onClickLabel = "Edit description", onClick = onEdit),
+      shape = RoundedCornerShape(12.dp),
+      color = RavenTheme.colors.bgMain,
+      border = BorderStroke(1.dp, RavenTheme.colors.borderAvg),
+    ) {
+      Text(
+        text = description.ifBlank { "No description yet. Tap to add one or find it online." },
+        modifier = Modifier.padding(16.dp),
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        maxLines = 5,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        color = if (description.isBlank()) RavenTheme.colors.caption else RavenTheme.colors.subTitle,
+      )
+    }
   }
 }

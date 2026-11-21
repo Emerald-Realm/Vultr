@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated: June 17, 2026**
+**Last updated: November 14, 2026**
 
 This Privacy Policy describes how the **Raven Audiobook Player** app ("Raven", "the app") handles your information. Raven is free, open-source software published by **Emerald Realm** ("we", "us").
 
@@ -10,7 +10,7 @@ This Privacy Policy describes how the **Raven Audiobook Player** app ("Raven", "
 
 ## Information we collect
 
-**None.** Raven does not gather your identity, your device identifiers, your location, your IP address, your usage, or any analytics. We have no servers that receive your data.
+**None.** Raven does not gather your identity, your device identifiers, your location, your usage, or any analytics. We have no servers that receive your data. The only network requests Raven makes are the optional online lookups described under "Internet access" below, which go directly from your device to the named third-party services.
 
 ## Your audiobooks and app data
 
@@ -18,11 +18,20 @@ Your audiobook files, playback positions, bookmarks, covers, and preferences are
 
 ## Internet access
 
-Raven requests the `INTERNET` permission for a single optional feature: **searching online for a missing cover image**. If — and only if — you choose to search for a cover, the title or search term you type is sent to the public cover-image provider in order to return results. No identifier, account, or personal information is attached to that request. If you never use online cover search, Raven makes no network calls for content.
+Raven requests the `INTERNET` permission for two optional features. Raven never contacts these services on its own; each request happens only when you start the feature.
+
+- **Online cover search.** When you search for a cover image, the title or search term you type is sent to the public image-search provider (DuckDuckGo) to return results.
+- **Book description lookup.** When you open the description editor for a book, Raven looks up a description for that book. The book's title and author, as they appear in your library, are sent to:
+  - **Google Books** (Google LLC), using an API key that identifies the Raven app, not you. Google's handling of this request is covered by the [Google Privacy Policy](https://policies.google.com/privacy).
+  - **Open Library** (Internet Archive). See the [Internet Archive terms of use and privacy policy](https://archive.org/about/terms.php).
+
+  A suggested description is shown to you and is saved only if you choose to save it. Descriptions you write or save stay on your device.
+
+No account, device identifier or other personal information is attached to these requests. As with any internet request, the service you contact receives your device's IP address and basic request information, and handles it under its own privacy policy. If you never use these features, Raven makes no network calls for content.
 
 ## Permissions and why they are used
 
-- **Internet / Network state** — optional online cover search only (see above).
+- **Internet / Network state** — optional online cover search and book description lookup only (see above).
 - **Foreground service / media playback** — to keep playing audio and show media controls while the app is in the background.
 - **Wake lock** — to keep playback running with the screen off.
 - **Ignore battery optimizations** (optional, only if you grant it) — to prevent the system from stopping long playback sessions.
@@ -31,7 +40,7 @@ Raven does **not** request location, contacts, microphone, camera, or an adverti
 
 ## Data sharing
 
-We do not sell, rent, or share any data, because we do not collect any.
+We do not sell, rent, or share any data, because we do not collect any. The only information that leaves your device is what you send by choosing to use online cover search or description lookup, as described above.
 
 ## Children
 

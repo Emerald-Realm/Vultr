@@ -33,6 +33,9 @@ public interface PersistenceModule {
   private fun listeningSessionDao(appDb: AppDb): ListeningSessionDao = appDb.listeningSessionDao()
 
   @Provides
+  private fun ebookDao(appDb: AppDb): voice.core.data.ebook.EbookDao = appDb.ebookDao()
+
+  @Provides
   @SingleIn(AppScope::class)
   private fun appDb(
     context: Context,

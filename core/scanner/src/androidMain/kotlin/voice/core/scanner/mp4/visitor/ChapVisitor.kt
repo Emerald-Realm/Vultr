@@ -13,7 +13,6 @@ internal class ChapVisitor : AtomVisitor {
     buffer: ParsableByteArray,
     parseOutput: Mp4ChpaterExtractorOutput,
   ) {
-    val trackId = buffer.readUnsignedIntToInt()
-    parseOutput.chapterTrackId = trackId
+    parseOutput.currentTrack?.chapterTrackIds = List(buffer.bytesLeft() / 4) { buffer.readUnsignedIntToInt() }
   }
 }

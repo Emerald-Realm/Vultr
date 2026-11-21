@@ -34,86 +34,111 @@ import voice.features.bookOverview.book
 import voice.navigation.Navigator
 
 class BookOverviewViewModelTest {
+    @Test
+    fun `state updates the current book item from live playback`() =
+        runTest {
+            val currentBook = book(name = "Current", time = 1_000)
+            val otherBook = book(name = "Other", time = 2_000)
+            val livePlaybackFlow = MutableStateFlow<LivePlaybackState?>(null)
+            val viewModel =
+                BookOverviewViewModel(
+                    readerProfileStore = MemoryDataStore(voice.core.data.ReaderProfile()),
+                    listeningStatsRepo =
+                        mockk {
+                            every { stats } returns
+                                MutableStateFlow(
+                                    voice.core.data.listening
+                                        .ListeningStats(),
+                                )
+                        },
+                    repo =
+                        mockk<BookRepository> {
+                            every { flow() } returns MutableStateFlow(listOf(currentBook, otherBook))
+                        },
+                    mediaScanner =
+                        mockk<MediaScanTrigger> {
+                            every { scannerActive } returns MutableStateFlow(false)
+                            every { scan(any()) } just Runs
+                        },
+                    playStateManager = PlayStateManager(),
+                    playerController =
+                        mockk<PlayerController> {
+                            every { livePlaybackStateFlow(currentBook.id) } returns livePlaybackFlow
+                        },
+                    currentBookStoreDataStore = MemoryDataStore(currentBook.id),
+                    interfaceStore = MemoryDataStore(voice.core.data.InterfacePreferences(mode = voice.core.data.InterfaceMode.MINIMAL)),
+                    gridModeStore = MemoryDataStore(GridMode.LIST),
+                    selectedCategoryStore = MemoryDataStore(-1),
+                    gridCount =
+                        mockk<GridCount> {
+                            every { useGridAsDefault() } returns false
+                        },
+                    navigator = mockk<Navigator>(),
+                    recentBookSearchDao =
+                        mockk<RecentBookSearchDao> {
+                            every { recentBookSearches() } returns MutableStateFlow(emptyList())
+                        },
+                    search =
+                        mockk<BookSearch> {
+                            coEvery { search(any()) } returns emptyList()
+                        },
+                    contentRepo = mockk<BookContentRepo>(),
+                    deviceHasStoragePermissionBug =
+                        mockk<DeviceHasStoragePermissionBug> {
+                            every { hasBug } returns MutableStateFlow(false)
+                        },
+                    folderPickerInSettingsFeatureFlag = MemoryFeatureFlag(false),
+                    experimentalPlaybackPersistenceFeatureFlag = MemoryFeatureFlag(true),
+                )
 
-  @Test
-  fun `state updates the current book item from live playback`() = runTest {
-    val currentBook = book(name = "Current", time = 1_000)
-    val otherBook = book(name = "Other", time = 2_000)
-    val livePlaybackFlow = MutableStateFlow<LivePlaybackState?>(null)
-    val viewModel = BookOverviewViewModel(
-      repo = mockk<BookRepository> {
-        every { flow() } returns MutableStateFlow(listOf(currentBook, otherBook))
-      },
-      mediaScanner = mockk<MediaScanTrigger> {
-        every { scannerActive } returns MutableStateFlow(false)
-        every { scan(any()) } just Runs
-      },
-      playStateManager = PlayStateManager(),
-      playerController = mockk<PlayerController> {
-        every { livePlaybackStateFlow(currentBook.id) } returns livePlaybackFlow
-      },
-      currentBookStoreDataStore = MemoryDataStore(currentBook.id),
-      gridModeStore = MemoryDataStore(GridMode.LIST),
-      selectedCategoryStore = MemoryDataStore(-1),
-      gridCount = mockk<GridCount> {
-        every { useGridAsDefault() } returns false
-      },
-      navigator = mockk<Navigator>(),
-      recentBookSearchDao = mockk<RecentBookSearchDao> {
-        every { recentBookSearches() } returns MutableStateFlow(emptyList())
-      },
-      search = mockk<BookSearch> {
-        coEvery { search(any()) } returns emptyList()
-      },
-      contentRepo = mockk<BookContentRepo>(),
-      deviceHasStoragePermissionBug = mockk<DeviceHasStoragePermissionBug> {
-        every { hasBug } returns MutableStateFlow(false)
-      },
-      folderPickerInSettingsFeatureFlag = MemoryFeatureFlag(false),
-      experimentalPlaybackPersistenceFeatureFlag = MemoryFeatureFlag(true),
-    )
+            backgroundScope
+                .launchMolecule(RecompositionMode.Immediate) {
+                    viewModel.state()
+                }.test {
+                    awaitItem() shouldBe BookOverviewViewState.Loading
+                    val initial = awaitItem()
+                    val initialCurrentItem = initial.currentBook(currentBook.id)
+                    val initialOtherItem = initial.currentBook(otherBook.id)
+                    val initialKeys =
+                        initial.books
+                            .getValue(BookOverviewCategory.CURRENT)
+                            .keys
+                            .toList()
 
-    backgroundScope.launchMolecule(RecompositionMode.Immediate) {
-      viewModel.state()
-    }.test {
-      awaitItem() shouldBe BookOverviewViewState.Loading
-      val initial = awaitItem()
-      val initialCurrentItem = initial.currentBook(currentBook.id)
-      val initialOtherItem = initial.currentBook(otherBook.id)
-      val initialKeys = initial.books.getValue(BookOverviewCategory.CURRENT).keys.toList()
+                    initialCurrentItem shouldBe currentBook.toItemViewState()
+                    initialOtherItem shouldBe otherBook.toItemViewState()
 
-      initialCurrentItem shouldBe currentBook.toItemViewState()
-      initialOtherItem shouldBe otherBook.toItemViewState()
+                    val livePlaybackState =
+                        LivePlaybackState(
+                            bookId = currentBook.id,
+                            chapterId = currentBook.chapters.first().id,
+                            positionMs = 6_000,
+                            isPlaying = true,
+                            playbackSpeed = 1F,
+                        )
+                    livePlaybackFlow.value = livePlaybackState
+                    yield()
 
-      val livePlaybackState = LivePlaybackState(
-        bookId = currentBook.id,
-        chapterId = currentBook.chapters.first().id,
-        positionMs = 6_000,
-        isPlaying = true,
-        playbackSpeed = 1F,
-      )
-      livePlaybackFlow.value = livePlaybackState
-      yield()
+                    initial.books
+                        .getValue(BookOverviewCategory.CURRENT)
+                        .keys
+                        .toList() shouldBe initialKeys
+                    initial.currentBook(currentBook.id) shouldBe currentBook.overlay(livePlaybackState).toItemViewState()
+                    initial.currentBook(otherBook.id) shouldBe initialOtherItem
+                    expectNoEvents()
+                }
+        }
 
-      initial.books.getValue(BookOverviewCategory.CURRENT).keys.toList() shouldBe initialKeys
-      initial.currentBook(currentBook.id) shouldBe currentBook.overlay(livePlaybackState).toItemViewState()
-      initial.currentBook(otherBook.id) shouldBe initialOtherItem
-      expectNoEvents()
-    }
-  }
-
-  private fun BookOverviewViewState.currentBook(bookId: BookId): BookOverviewItemViewState {
-    return books.getValue(BookOverviewCategory.CURRENT).getValue(bookId).value
-  }
+    private fun BookOverviewViewState.currentBook(bookId: BookId): BookOverviewItemViewState =
+        books.getValue(BookOverviewCategory.CURRENT).getValue(bookId).value
 }
 
-private class MemoryDataStore<T>(initial: T) : DataStore<T> {
+private class MemoryDataStore<T>(
+    initial: T,
+) : DataStore<T> {
+    private val value = MutableStateFlow(initial)
 
-  private val value = MutableStateFlow(initial)
+    override val data: Flow<T> get() = value
 
-  override val data: Flow<T> get() = value
-
-  override suspend fun updateData(transform: suspend (t: T) -> T): T {
-    return value.updateAndGet { transform(it) }
-  }
+    override suspend fun updateData(transform: suspend (t: T) -> T): T = value.updateAndGet { transform(it) }
 }
