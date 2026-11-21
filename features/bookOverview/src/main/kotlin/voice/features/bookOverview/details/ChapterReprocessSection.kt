@@ -1,5 +1,6 @@
 package voice.features.bookOverview.details
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -57,7 +58,11 @@ internal fun ChapterReprocessSection(
       color = RavenTheme.colors.bgMain,
       border = BorderStroke(1.dp, RavenTheme.colors.borderAvg),
     ) {
-      Column(Modifier.padding(16.dp)) {
+      Column(
+        Modifier
+          .animateContentSize(androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)))
+          .padding(16.dp),
+      ) {
         Text(
           text = buildString {
             append(if (summary.count == 1) "1 chapter" else "${summary.count} chapters")

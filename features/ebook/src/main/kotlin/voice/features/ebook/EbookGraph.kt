@@ -40,6 +40,12 @@ interface EbookNavEntries {
 
   @Provides
   @IntoSet
+  fun ebookDetailsEntry(): NavEntryProvider<*> = NavEntryProvider<Destination.EbookDetails> { key ->
+    NavEntry(key) { EbookDetailsScreen(key.documentId) }
+  }
+
+  @Provides
+  @IntoSet
   fun ebookReaderEntry(): NavEntryProvider<*> = NavEntryProvider<Destination.EbookReader> { key ->
     NavEntry(key) { EbookReaderScreen(key.documentId) }
   }

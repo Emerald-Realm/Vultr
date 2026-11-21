@@ -16,8 +16,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -39,6 +37,7 @@ fun LibraryChooserSheet(
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     containerColor = RavenTheme.colors.bgMain,
+    contentColor = RavenTheme.colors.title,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
   ) {
     Column(
@@ -49,23 +48,21 @@ fun LibraryChooserSheet(
         .padding(bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Text("My Library", Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-      val mode by graph.ebookPreferences.libraryMode.collectAsState()
-      if (mode == LibraryMode.Together) {
-        LibraryOption("All books", "Audiobooks and e-books together", current == TOGETHER) {
-          onDismiss()
-          if (current != TOGETHER) graph.ebookNavigator.goTo(Destination.CombinedLibrary)
-        }
+      Text("Libraries", Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+      LibraryOption("All books", "Audiobooks and e-books together", current == TOGETHER) {
+        graph.ebookPreferences.setLastLibrary(TOGETHER)
+        onDismiss()
+        if (current != TOGETHER) graph.ebookNavigator.setRoot(Destination.CombinedLibrary)
       }
       LibraryOption("Audiobook Library", "Books you listen to", current == Libraries.AUDIOBOOK) {
         graph.ebookPreferences.setLastLibrary(Libraries.AUDIOBOOK)
         onDismiss()
-        if (current != Libraries.AUDIOBOOK) graph.ebookNavigator.goTo(Destination.BookOverview)
+        if (current != Libraries.AUDIOBOOK) graph.ebookNavigator.setRoot(Destination.BookOverview)
       }
       LibraryOption("E-book Library", "Books you read", current == Libraries.EBOOK) {
         graph.ebookPreferences.setLastLibrary(Libraries.EBOOK)
         onDismiss()
-        if (current != Libraries.EBOOK) graph.ebookNavigator.goTo(Destination.EbookLibrary)
+        if (current != Libraries.EBOOK) graph.ebookNavigator.setRoot(Destination.EbookLibrary)
       }
     }
   }

@@ -38,6 +38,7 @@ import voice.core.common.rootGraphAs
 import voice.core.ui.RavenTheme
 import voice.features.ebook.EbookGraph
 import voice.features.ebook.IconAction
+import voice.features.ebook.RavenScreen
 import voice.features.ebook.ScreenHeader
 import voice.features.ebook.formatBytes
 import voice.core.ui.R as UiR
@@ -83,7 +84,7 @@ fun VoicesScreen() {
     )
   }
 
-  Column(Modifier.fillMaxSize().statusBarsPadding()) {
+  RavenScreen {
     ScreenHeader("Voices", onBack = { graph.ebookNavigator.goBack() })
     LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, end = 20.dp, bottom = 40.dp)) {
       item {

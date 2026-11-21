@@ -1,5 +1,6 @@
 package voice.features.ebook
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -81,12 +82,14 @@ fun ConvertToAudiobookSheet(
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     containerColor = RavenTheme.colors.bgMain,
+    contentColor = RavenTheme.colors.title,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
   ) {
     Column(
       Modifier
         .fillMaxWidth()
         .navigationBarsPadding()
+        .animateContentSize(androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)))
         .padding(horizontal = 24.dp)
         .padding(bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),

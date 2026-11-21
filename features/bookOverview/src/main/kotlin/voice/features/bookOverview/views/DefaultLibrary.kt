@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import voice.core.data.*
 import voice.core.ui.DesignIcon
+import voice.core.ui.WoodPanel
 import voice.core.ui.RavenTheme
 import voice.features.bookOverview.overview.BookOverviewItemViewState
 import voice.core.ui.R as UiR
@@ -58,7 +59,7 @@ internal fun DefaultLibraryHeader(
             Modifier.weight(1f).clickable(onClickLabel = "Choose library") { choosingLibrary = true },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("My Library", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
+            Text("Audiobook Library", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
             Spacer(Modifier.width(4.dp))
             Icon(painterResource(UiR.drawable.ic_mage_chevron_down), null, Modifier.size(20.dp), tint = RavenTheme.colors.title)
         }
@@ -421,50 +422,3 @@ private fun DefaultBook(
     }
 }
 
-@Composable
-private fun WoodPanel(
-    modifier: Modifier = Modifier,
-    ledge: Boolean = false,
-    top: Boolean = false,
-) {
-    val wood = ImageBitmap.imageResource(UiR.drawable.figma_wood_reference)
-    Canvas(modifier) {
-        fun sample(
-            x: Float,
-            y: Float,
-            width: Float,
-            height: Float,
-            left: Float,
-            top: Float,
-            targetWidth: Float,
-            targetHeight: Float,
-        ) {
-            drawImage(
-                wood,
-                srcOffset = IntOffset((wood.width * x).toInt(), (wood.height * y).toInt()),
-                srcSize =
-                    IntSize(
-                        (
-                            wood.width *
-                                width
-                        ).toInt().coerceAtLeast(1),
-                        (wood.height * height).toInt().coerceAtLeast(1),
-                    ),
-                dstOffset = IntOffset(left.toInt(), top.toInt()),
-                dstSize = IntSize(targetWidth.toInt().coerceAtLeast(1), targetHeight.toInt().coerceAtLeast(1)),
-            )
-        }
-        if (ledge) {
-            sample(.021f, if (top) .001f else .339f, .958f, if (top) .014f else .025f, 0f, 0f, size.width, size.height)
-            drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .18f), Color.Transparent, Color.Black.copy(alpha = .2f))))
-        } else {
-            sample(.04f, .021f, .92f, .03f, 0f, 0f, size.width, size.height)
-            drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .2f), Color.Transparent, Color.Black.copy(alpha = .1f))))
-        }
-        if (!top) {
-            val side = 8.dp.toPx()
-            sample(.002f, .065f, .014f, .25f, 0f, 0f, side, size.height)
-            sample(.984f, .065f, .014f, .25f, size.width - side, 0f, side, size.height)
-        }
-    }
-}

@@ -220,12 +220,14 @@ private fun ReflowableReader(document: SourceDocument) {
         val chapter = chapters[chapterIndex]
         val file = File(repository.workDir(document.id), chapter.file)
         AndroidView(
-          modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+          modifier = Modifier.fillMaxSize(),
           factory = { context ->
             WebView(context).apply {
               this.settings.javaScriptEnabled = true
               this.settings.allowFileAccess = true
               this.settings.blockNetworkLoads = true
+              // Paint the reader's own background before the page loads, instead of white.
+              setBackgroundColor(android.graphics.Color.TRANSPARENT)
               addJavascriptInterface(bridge, "Raven")
               webView = this
             }
@@ -243,7 +245,7 @@ private fun ReflowableReader(document: SourceDocument) {
     }
     if (controls && chapters != null && chapterIndex >= 0) {
       Surface(Modifier.fillMaxWidth().align(Alignment.TopCenter), color = RavenTheme.colors.bgMain) {
-        Row(Modifier.statusBarsPadding().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
           IconAction(UiR.drawable.ic_mage_arrow_left, "Back") { graph.ebookNavigator.goBack() }
           Text(
             chapters[chapterIndex].title,
@@ -264,7 +266,7 @@ private fun ReflowableReader(document: SourceDocument) {
         }
       }
       Surface(Modifier.fillMaxWidth().align(Alignment.BottomCenter), color = RavenTheme.colors.bgMain) {
-        Row(Modifier.navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
           TextButton(onClick = { openChapter(chapterIndex - 1, 0f) }, enabled = chapterIndex > 0) {
             Text("Previous", color = if (chapterIndex > 0) RavenTheme.colors.title else RavenTheme.colors.caption)
           }
@@ -292,6 +294,7 @@ private fun ReflowableReader(document: SourceDocument) {
     ModalBottomSheet(
       onDismissRequest = { showToc = false },
       containerColor = RavenTheme.colors.bgMain,
+    contentColor = RavenTheme.colors.title,
       sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
       Column(Modifier.navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
