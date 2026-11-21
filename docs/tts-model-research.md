@@ -10,3 +10,17 @@ Checked on 21 November 2026. The download sizes come from HTTP responses. The ot
 | Android system voices | none | none | depends on the engine | `android.speech.tts.TextToSpeech`; the manifest already declares the TTS_SERVICE query. |
 
 On this Mac, Rust (`~/.cargo/bin/cargo`) and NDK 27.1.12297006 are installed, so the Phonon library can be built locally.
+
+## Building the native libraries
+
+Neither native library is stored in git. Before a build that should include all voices, run both scripts:
+
+```bash
+./scripts/fetch_tts_libraries.sh
+```
+
+```bash
+./scripts/build_phonon.sh
+```
+
+The first script downloads the sherpa-onnx library and checks its SHA-256. The second builds `libptts_ffi.so` from gradium-ai/xn-ptts at commit `c81eca4` for arm64-v8a and x86_64. If the Phonon library is missing, the app still builds, and Phonon voices say that they are not included.
