@@ -65,3 +65,4 @@ google-services.json
 *.hprof
 
 *.log
+features/ebook/libs/*.aar
