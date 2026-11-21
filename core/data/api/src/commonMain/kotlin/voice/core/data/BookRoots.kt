@@ -7,7 +7,8 @@ import voice.core.documentfile.walk
  * Resolves a file or folder into the whole books it contains, independent of how
  * deeply they are nested:
  * - an audio file is a single-file book,
- * - a folder that directly holds audio is one whole book (nested sub-folders such
+ * - a folder that directly holds two or more .m4b files holds one book per .m4b file,
+ * - any other folder that directly holds audio is one whole book (nested sub-folders such
  *   as discs or bonus content are folded in as chapters by the [ChapterParser]),
  * - a folder whose audio lives only in sub-folders is either a single multi-disc
  *   book (when those sub-folders look like discs/parts) or a container of several
@@ -18,7 +19,13 @@ public fun CachedDocumentFile.bookRoots(): List<CachedDocumentFile> {
         return if (isAudioFile()) listOf(this) else emptyList()
     }
     val children = children
-    if (children.any { it.isAudioFile() }) {
+    val audioFiles = children.filter { it.isAudioFile() }
+    // An .m4b file is a whole book by convention, so a folder of several is a shelf, not one book.
+    val wholeBookFiles = audioFiles.filter { it.name?.substringAfterLast('.')?.lowercase() == "m4b" }
+    if (wholeBookFiles.size >= 2) {
+        return wholeBookFiles
+    }
+    if (audioFiles.isNotEmpty()) {
         return listOf(this)
     }
     val audioSubFolders =

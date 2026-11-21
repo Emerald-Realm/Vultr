@@ -37,6 +37,18 @@ class SplitBookDetectionTest {
         assertEquals(listOf(book), book.bookRoots())
     }
 
+    @Test fun `a folder of several m4b books gives one book per file`() {
+        val first = audio("Book One.m4b")
+        val second = audio("Book Two.m4b")
+        val series = folder("A series", first, second, audio("cover.jpg"))
+        assertEquals(listOf(first, second), series.bookRoots())
+    }
+
+    @Test fun `a folder with one m4b and nothing else stays one book`() {
+        val book = folder("One book", audio("Book.m4b"))
+        assertEquals(listOf(book), book.bookRoots())
+    }
+
     private fun audio(
         name: String,
         length: Long = 1,

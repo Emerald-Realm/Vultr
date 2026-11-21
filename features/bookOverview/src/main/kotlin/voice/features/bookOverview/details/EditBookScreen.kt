@@ -107,6 +107,7 @@ fun EditBookScreen(bookId: BookId) {
     onSave = viewModel::save,
     onPickCover = viewModel::onPickCover,
     onDownloadCover = viewModel::onDownloadCover,
+    onRefreshCover = viewModel::refreshCover,
     onFindDescription = viewModel::findDescription,
     onNextSuggestion = viewModel::showNextSuggestion,
     onDismissSuggestion = viewModel::dismissSuggestion,
@@ -123,6 +124,7 @@ private fun EditBookContent(
   onSave: (String, String, String, String) -> Unit,
   onPickCover: (Uri) -> Unit,
   onDownloadCover: () -> Unit,
+  onRefreshCover: () -> Unit,
   onFindDescription: (title: String, author: String) -> Unit,
   onNextSuggestion: () -> Unit,
   onDismissSuggestion: () -> Unit,
@@ -230,6 +232,10 @@ private fun EditBookContent(
                 CoverMenuItem("Download Cover") {
                   showCoverMenu = false
                   onDownloadCover()
+                }
+                CoverMenuItem("Use cover from book file") {
+                  showCoverMenu = false
+                  onRefreshCover()
                 }
               }
             }
