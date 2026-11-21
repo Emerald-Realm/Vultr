@@ -102,11 +102,15 @@ internal fun DefaultDock(
                     val lastLibrary by model.ebookPreferences.lastLibrary.collectAsState()
                     val libraryMode by model.ebookPreferences.libraryMode.collectAsState()
                     val homeLibrary = remember(lastLibrary, libraryMode) { model.ebookPreferences.homeLibrary() }
-                    val libraryDestination = if (homeLibrary == voice.core.data.ebook.Libraries.EBOOK) Destination.EbookLibrary else Destination.BookOverview
+                    val libraryDestination = when (homeLibrary) {
+                        voice.core.data.ebook.Libraries.EBOOK -> Destination.EbookLibrary
+                        voice.features.ebook.TOGETHER -> Destination.CombinedLibrary
+                        else -> Destination.BookOverview
+                    }
                     DockTab(
                         "Library",
                         libraryDestination,
-                        if (selected == Destination.BookOverview || selected == Destination.EbookLibrary) libraryDestination else selected,
+                        if (selected == Destination.BookOverview || selected == Destination.EbookLibrary || selected == Destination.CombinedLibrary) libraryDestination else selected,
                         UiR.drawable.ic_mage_book_text,
                         "library_mage_book_text_fill",
                         Modifier.weight(1f),

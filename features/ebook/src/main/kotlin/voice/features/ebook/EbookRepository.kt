@@ -154,6 +154,50 @@ class EbookRepository(
     algorithms.any { !it.contains("obfuscation") && !it.contains("idpf.org/2008/embedding") && !it.contains("ns.adobe.com/pdf/enc#RC") }
   }
 
+  /**
+   * Imports every book in a folder and its sub-folders whose type is turned on. Files of other
+   * types are skipped silently. The folder access is kept so Raven can reopen the books.
+   */
+  suspend fun importFolder(
+    treeUri: Uri,
+    addToEbookLibrary: Boolean,
+    onProgress: (done: Int, total: Int) -> Unit,
+  ): List<ImportResult> = withContext(Dispatchers.IO) {
+    try {
+      context.contentResolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    } catch (e: SecurityException) {
+      Logger.w(e, "No persistable permission for $treeUri")
+    }
+    val root = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, treeUri) ?: return@withContext emptyList()
+    val extensions = preferences.enabledFormats.value.flatMap { formatExtensions(it) }.toSet()
+    val files = mutableListOf<androidx.documentfile.provider.DocumentFile>()
+    fun walk(folder: androidx.documentfile.provider.DocumentFile, depth: Int) {
+      if (depth > 8) return
+      folder.listFiles().forEach { child ->
+        when {
+          child.isDirectory -> walk(child, depth + 1)
+          child.name?.substringAfterLast('.', "")?.lowercase() in extensions -> files += child
+        }
+      }
+    }
+    walk(root, 0)
+    files.mapIndexed { index, file ->
+      onProgress(index, files.size)
+      import(file.uri, addToEbookLibrary)
+    }.also { onProgress(files.size, files.size) }
+  }
+
+  private fun formatExtensions(format: DocumentFormat): List<String> = when (format) {
+    DocumentFormat.PDF -> listOf("pdf")
+    DocumentFormat.EPUB -> listOf("epub")
+    DocumentFormat.DOCX -> listOf("docx")
+    DocumentFormat.DOC -> listOf("doc")
+    DocumentFormat.TXT -> listOf("txt")
+    DocumentFormat.RTF -> listOf("rtf")
+    DocumentFormat.HTML -> listOf("html", "htm", "xhtml")
+    DocumentFormat.MARKDOWN -> listOf("md", "markdown")
+  }
+
   suspend fun removeFromEbookLibrary(documentId: String) {
     dao.removeMembership(documentId, Libraries.EBOOK)
   }

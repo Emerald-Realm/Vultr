@@ -63,7 +63,7 @@ fun LibrariesGuideContent(
       LibrariesGuidePage.SwitchLibraries -> {
         SwitchIllustration()
         GuideTitle("Switch libraries")
-        GuideText("Tap “My Library ▾” at the top of the library to move between the Audiobook Library and the E-book Library.")
+        GuideText("Tap “My Library” at the top to switch between audiobooks and e-books.")
         GuideText("To choose which library opens first, or to keep both together, go to Settings › Libraries.")
       }
     }
@@ -103,7 +103,7 @@ private fun IllustrationCard(
   }
 }
 
-/** A small drawing of the "My Library ▾" header and the chooser it opens. */
+/** A small drawing of the "My Library" header and the chooser it opens. */
 @Composable
 private fun SwitchIllustration() {
   Surface(
@@ -113,7 +113,8 @@ private fun SwitchIllustration() {
   ) {
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("My Library ▾", fontSize = 18.sp, fontWeight = FontWeight.Medium, color = RavenTheme.colors.title)
+        Text("My Library", fontSize = 18.sp, fontWeight = FontWeight.Medium, color = RavenTheme.colors.title)
+        MageIcon(voice.core.ui.R.drawable.ic_mage_chevron_down, null, size = 18.dp)
         Spacer(Modifier.width(8.dp))
         Box(Modifier.size(10.dp).clip(CircleShape).background(RavenTheme.colors.primary))
         Text("  tap here", fontSize = 12.sp, color = RavenTheme.colors.primary)

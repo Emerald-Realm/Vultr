@@ -18,6 +18,15 @@ interface EbookGraph {
   val modelInstaller: voice.features.ebook.voices.ModelInstaller
   val savedVoices: voice.features.ebook.voices.SavedVoices
   val voicePreviewer: voice.features.ebook.voices.VoicePreviewer
+  val ebookPlayer: voice.core.playback.PlayerController
+
+  @voice.core.data.store.InterfacePreferencesStore
+  val ebookInterfacePreferences: androidx.datastore.core.DataStore<voice.core.data.InterfacePreferences>
+
+  val ebookBookRepository: voice.core.data.repo.BookRepository
+
+  @voice.core.data.store.CurrentBookStore
+  val ebookCurrentBook: androidx.datastore.core.DataStore<voice.core.data.BookId?>
 }
 
 @ContributesTo(AppScope::class)
@@ -33,6 +42,12 @@ interface EbookNavEntries {
   @IntoSet
   fun ebookReaderEntry(): NavEntryProvider<*> = NavEntryProvider<Destination.EbookReader> { key ->
     NavEntry(key) { EbookReaderScreen(key.documentId) }
+  }
+
+  @Provides
+  @IntoSet
+  fun combinedLibraryEntry(): NavEntryProvider<*> = NavEntryProvider<Destination.CombinedLibrary> { key ->
+    NavEntry(key) { CombinedLibraryScreen() }
   }
 
   @Provides

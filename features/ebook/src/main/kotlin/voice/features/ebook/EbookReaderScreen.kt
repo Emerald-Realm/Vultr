@@ -6,6 +6,12 @@ import android.os.Looper
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.compose.foundation.layout.Box
+import voice.core.ui.R as UiR
+import voice.core.data.ChapterId
+import voice.core.data.BookId
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -94,6 +100,7 @@ internal fun rememberReadingSettings(documentId: String): Pair<SettingsState?, (
 private fun ReflowableReader(document: SourceDocument) {
   val graph = remember { rootGraphAs<EbookGraph>() }
   val repository = graph.ebookRepository
+  val converter = graph.audiobookConverter
   val scope = rememberCoroutineScope()
   var manifest by remember { mutableStateOf<DocumentManifest?>(null) }
   var failed by remember { mutableStateOf(false) }
@@ -103,8 +110,15 @@ private fun ReflowableReader(document: SourceDocument) {
   var controls by remember { mutableStateOf(true) }
   var showToc by remember { mutableStateOf(false) }
   var showSettings by remember { mutableStateOf(false) }
+  var convertChapter by remember { mutableStateOf<Int?>(null) }
+  var readAlong by remember { mutableStateOf(false) }
+  var webView by remember { mutableStateOf<WebView?>(null) }
+  var highlighted by remember { mutableStateOf<String?>(null) }
   val (settingsState, updateSettings) = rememberReadingSettings(document.id)
   val dark = RavenTheme.colors.isDark
+  val conversionState by remember(document.id) { converter.state(document.id) }.collectAsState()
+  val audioBookId = remember(document.id, conversionState) { converter.audiobookFolderUri(document)?.let { BookId(it) } }
+  val live by remember(audioBookId) { graph.ebookPlayer.livePlaybackStateFlow(audioBookId) }.collectAsState(initial = null)
 
   LaunchedEffect(document.id) {
     manifest = runCatching { repository.manifest(document) }.getOrNull()
@@ -142,7 +156,42 @@ private fun ReflowableReader(document: SourceDocument) {
     chapterIndex = index
     startFraction = at
     fraction = at
+    highlighted = null
     save()
+  }
+
+  fun listen() {
+    val audio = converter.chapterAudio(document, chapterIndex)
+    val bookId = audioBookId
+    if (audio == null || bookId == null) {
+      convertChapter = chapterIndex
+      return
+    }
+    scope.launch {
+      graph.ebookCurrentBook.updateData { bookId }
+      val segment = converter.segments(document, chapterIndex)
+      val startMs = segment.getOrNull((segment.size * fraction).toInt().coerceAtMost(segment.lastIndex))?.startMs ?: 0L
+      graph.ebookPlayer.setPosition(startMs, ChapterId(android.net.Uri.fromFile(audio).toString()))
+      graph.ebookPlayer.play()
+      readAlong = true
+    }
+  }
+
+  // Read-along: follow the audio, highlight the spoken passage, and turn the chapter with it.
+  LaunchedEffect(readAlong, live, chapterIndex) {
+    val state = live ?: return@LaunchedEffect
+    if (!readAlong) return@LaunchedEffect
+    val playingIndex = state.chapterId.value.substringAfterLast('/').let { android.net.Uri.decode(it) }.take(3).toIntOrNull()?.minus(1)
+    if (playingIndex != null && playingIndex != chapterIndex) {
+      openChapter(playingIndex, 0f)
+      return@LaunchedEffect
+    }
+    val segment = converter.segments(document, chapterIndex).lastOrNull { it.startMs <= state.positionMs }
+    val needle = segment?.text?.trim()?.take(60)
+    if (needle != null && needle != highlighted) {
+      highlighted = needle
+      webView?.findAllAsync(needle)
+    }
   }
 
   DisposableEffect(Unit) { onDispose { save() } }
@@ -163,73 +212,110 @@ private fun ReflowableReader(document: SourceDocument) {
 
   val chapters = manifest?.chapters
   val settings = settingsState?.effective
-  Box(Modifier.fillMaxSize()) {
+  Box(Modifier.fillMaxSize().background(RavenTheme.colors.bgMain)) {
     when {
-      failed -> Text("Raven could not open this book. The file may have moved.", Modifier.align(Alignment.Center).padding(32.dp))
+      failed -> Text("Raven could not open this book.", Modifier.align(Alignment.Center).padding(32.dp))
       chapters == null || settings == null || chapterIndex < 0 -> Unit
       else -> {
         val chapter = chapters[chapterIndex]
         val file = File(repository.workDir(document.id), chapter.file)
         AndroidView(
-          modifier = Modifier.fillMaxSize(),
+          modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
           factory = { context ->
             WebView(context).apply {
               this.settings.javaScriptEnabled = true
               this.settings.allowFileAccess = true
               this.settings.blockNetworkLoads = true
               addJavascriptInterface(bridge, "Raven")
+              webView = this
             }
           },
-          update = { webView ->
+          update = { view ->
             val key = "${file.path}|$settings|$dark|$startFraction"
-            if (webView.tag != key) {
-              webView.tag = key
+            if (view.tag != key) {
+              view.tag = key
               val html = ReaderHtml.wrap(file.readText(), settings, dark, startFraction)
-              webView.loadDataWithBaseURL("file://${file.parent}/", html, "text/html", "utf-8", null)
+              view.loadDataWithBaseURL("file://${file.parent}/", html, "text/html", "utf-8", null)
             }
           },
         )
       }
     }
     if (controls && chapters != null && chapterIndex >= 0) {
-      Surface(Modifier.fillMaxWidth().align(Alignment.TopCenter), color = RavenTheme.colors.bgMain.copy(alpha = 0.96f)) {
-        Row(Modifier.statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-          TextButton(onClick = { graph.ebookNavigator.goBack() }) { Text("‹ Back") }
-          Text(chapters[chapterIndex].title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
-          TextButton(onClick = { showToc = true }) { Text("Contents") }
-          TextButton(onClick = { showSettings = true }) { Text("Aa") }
+      Surface(Modifier.fillMaxWidth().align(Alignment.TopCenter), color = RavenTheme.colors.bgMain) {
+        Row(Modifier.statusBarsPadding().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+          IconAction(UiR.drawable.ic_mage_arrow_left, "Back") { graph.ebookNavigator.goBack() }
+          Text(
+            chapters[chapterIndex].title,
+            Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            fontSize = 15.sp,
+            color = RavenTheme.colors.title,
+          )
+          IconAction(UiR.drawable.ic_mage_playlist, "Table of contents") { showToc = true }
+          IconAction(
+            if (readAlong && live?.isPlaying == true) UiR.drawable.ic_mage_pause else UiR.drawable.ic_mage_heaphone,
+            if (readAlong) "Pause read-along" else "Listen",
+          ) {
+            if (readAlong && live?.isPlaying == true) graph.ebookPlayer.pause() else listen()
+          }
+          IconAction(UiR.drawable.ic_mage_settings, "Reading settings") { showSettings = true }
         }
       }
-      Surface(Modifier.fillMaxWidth().align(Alignment.BottomCenter), color = RavenTheme.colors.bgMain.copy(alpha = 0.96f)) {
+      Surface(Modifier.fillMaxWidth().align(Alignment.BottomCenter), color = RavenTheme.colors.bgMain) {
         Row(Modifier.navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-          TextButton(onClick = { openChapter(chapterIndex - 1, 0f) }, enabled = chapterIndex > 0) { Text("‹ Previous") }
+          TextButton(onClick = { openChapter(chapterIndex - 1, 0f) }, enabled = chapterIndex > 0) {
+            Text("Previous", color = if (chapterIndex > 0) RavenTheme.colors.title else RavenTheme.colors.caption)
+          }
           Text(
-            "Chapter ${chapterIndex + 1} of ${chapters.size} · ${(fraction * 100).toInt()}%",
+            "${chapterIndex + 1} of ${chapters.size} · ${(fraction * 100).toInt()}%",
             Modifier.weight(1f),
             fontSize = 12.sp,
             color = RavenTheme.colors.caption,
+            textAlign = TextAlign.Center,
           )
-          TextButton(onClick = { openChapter(chapterIndex + 1, 0f) }, enabled = chapterIndex < chapters.lastIndex) { Text("Next ›") }
+          TextButton(onClick = { openChapter(chapterIndex + 1, 0f) }, enabled = chapterIndex < chapters.lastIndex) {
+            Text("Next", color = if (chapterIndex < chapters.lastIndex) RavenTheme.colors.title else RavenTheme.colors.caption)
+          }
         }
       }
     }
   }
 
+  convertChapter?.let { index ->
+    ConvertToAudiobookSheet(document, onDismiss = { convertChapter = null }, initialChapter = index)
+  }
+
   if (showToc && chapters != null) {
-    ModalBottomSheet(onDismissRequest = { showToc = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    val converted = remember(conversionState) { converter.convertedChapters(document) }
+    ModalBottomSheet(
+      onDismissRequest = { showToc = false },
+      containerColor = RavenTheme.colors.bgMain,
+      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
       Column(Modifier.navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
-        Text("Contents", style = MaterialTheme.typography.titleLarge)
+        Text("Table of contents", style = MaterialTheme.typography.titleLarge)
         LazyColumn(Modifier.heightIn(max = 480.dp)) {
           itemsIndexed(chapters) { index, chapter ->
-            TextButton(onClick = {
-              showToc = false
-              openChapter(index, 0f)
-            }) {
+            Row(
+              Modifier
+                .fillMaxWidth()
+                .clickable {
+                  showToc = false
+                  openChapter(index, 0f)
+                }
+                .padding(vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
               Text(
                 chapter.title,
-                Modifier.fillMaxWidth(),
+                Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 color = if (index == chapterIndex) RavenTheme.colors.primary else RavenTheme.colors.title,
               )
+              if (index in converted) MageIcon(UiR.drawable.ic_mage_heaphone, "Has audio", size = 18.dp, tint = RavenTheme.colors.caption)
             }
           }
         }
