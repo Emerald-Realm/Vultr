@@ -100,7 +100,9 @@ internal fun DefaultDock(
             ) {
                 Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     val lastLibrary by model.ebookPreferences.lastLibrary.collectAsState()
-                    val libraryDestination = if (lastLibrary == voice.core.data.ebook.Libraries.EBOOK) Destination.EbookLibrary else Destination.BookOverview
+                    val libraryMode by model.ebookPreferences.libraryMode.collectAsState()
+                    val homeLibrary = remember(lastLibrary, libraryMode) { model.ebookPreferences.homeLibrary() }
+                    val libraryDestination = if (homeLibrary == voice.core.data.ebook.Libraries.EBOOK) Destination.EbookLibrary else Destination.BookOverview
                     DockTab(
                         "Library",
                         libraryDestination,

@@ -5,13 +5,13 @@ permalink: /privacy-policy/
 
 # Privacy Policy
 
-**Last updated: November 14, 2026**
+**Last updated: November 21, 2026**
 
 This Privacy Policy describes how the **Raven Audiobook Player** app ("Raven", "the app") handles your information. Raven is free, open-source software published by **Emerald Realm** ("we", "us").
 
 ## The short version
 
-**Raven does not collect, store, or share any personal data.** There are no user accounts, no analytics, no advertising, no trackers, and no third-party data-collection SDKs. Everything about your library — your books, playback positions, bookmarks, and settings — stays on your device.
+**Raven does not collect, store, or share any personal data.** There are no user accounts, no analytics, no advertising, no trackers, and no third-party data-collection SDKs. Everything about your library — your audiobooks, e-books, playback and reading positions, bookmarks, generated audiobooks, and settings — stays on your device.
 
 ## Information we collect
 
@@ -20,6 +20,22 @@ This Privacy Policy describes how the **Raven Audiobook Player** app ("Raven", "
 ## Your audiobooks and app data
 
 Your audiobook files, playback positions, bookmarks, covers, and preferences are stored **only on your device** (and in your device backups if you have enabled Android system backup). We never transmit them anywhere.
+
+## E-books and documents
+
+When you import a book to read (EPUB, PDF, Word, text, RTF, HTML or Markdown), Raven reads the file from where you keep it, using the access you grant in Android's file picker. Raven does not upload it anywhere.
+
+To show the book, Raven stores derived copies **on your device only**, in the app's private storage: the chapter text it extracts, the cover image, your reading position, and your reading settings. Removing the app removes them.
+
+## Text-to-speech audiobooks
+
+When you choose to make an audiobook from a book, Raven sends the book's text to the text-to-speech engine installed on your phone, for example Google's Speech Services or Samsung's engine. Raven offers only voices that work **without an internet connection**, so the text stays on your device. The engine is part of your phone, not of Raven, and its maker's own privacy policy applies to it.
+
+The audio files Raven creates are stored in the app's private storage and appear in your Audiobook Library. Raven never uploads them.
+
+## Chapter detection
+
+When you ask Raven to reprocess chapters or to find chapters from long pauses, Raven analyses the audio **on your device**. It never changes, uploads, or splits your audio file. It stores only the chapter times and a small loudness summary in the app's private storage.
 
 ## Internet access
 

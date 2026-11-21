@@ -29,6 +29,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.retain.retain
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -160,6 +163,7 @@ private fun Settings(
 
             SettingsSectionHeader("Reading")
             SettingsSectionContent {
+                LibraryModeRow()
                 SettingsRow(
                     label = "Book import",
                     value = "File types for the E-book Library",
@@ -454,5 +458,49 @@ private fun Dialog(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun LibraryModeRow() {
+    val preferences = androidx.compose.runtime.remember { voice.core.common.rootGraphAs<voice.features.ebook.EbookGraph>().ebookPreferences }
+    val mode by preferences.libraryMode.collectAsState()
+    var choosing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    SettingsRow(
+        label = "Libraries",
+        value = mode.label,
+        onClick = { choosing = true },
+    )
+    if (choosing) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { choosing = false },
+            title = { Text("How should your libraries work?") },
+            text = {
+                Column {
+                    voice.features.ebook.LibraryMode.entries.forEach { option ->
+                        androidx.compose.foundation.layout.Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    preferences.setLibraryMode(option)
+                                    choosing = false
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.RadioButton(selected = option == mode, onClick = {
+                                preferences.setLibraryMode(option)
+                                choosing = false
+                            })
+                            Column {
+                                Text(option.label)
+                                Text(option.detail, fontSize = 12.sp, color = RavenTheme.colors.caption)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { choosing = false }) { Text("Done") } },
+        )
     }
 }

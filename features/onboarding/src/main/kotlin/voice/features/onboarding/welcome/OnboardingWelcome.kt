@@ -1,6 +1,16 @@
 package voice.features.onboarding.welcome
 
 import androidx.compose.foundation.layout.Arrangement
+import voice.features.ebook.LibrariesGuidePage
+import voice.features.ebook.LibrariesGuideContent
+import kotlinx.coroutines.launch
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -41,11 +51,16 @@ fun OnboardingWelcome(modifier: Modifier = Modifier) {
   OnboardingWelcome(modifier = modifier, onNext = viewModel::next)
 }
 
+private const val WELCOME_PAGES = 3
+
 @Composable
 private fun OnboardingWelcome(
   onNext: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val pager = rememberPagerState { WELCOME_PAGES }
+  val scope = rememberCoroutineScope()
+  val last = pager.currentPage == WELCOME_PAGES - 1
   Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
     Column(
       modifier = Modifier
@@ -54,6 +69,61 @@ private fun OnboardingWelcome(
         .padding(horizontal = 20.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+      HorizontalPager(pager, modifier = Modifier.weight(1f)) { page ->
+        when (page) {
+          0 -> WelcomePage()
+          else -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+            LibrariesGuideContent(if (page == 1) LibrariesGuidePage.ListenAndRead else LibrariesGuidePage.SwitchLibraries)
+          }
+        }
+      }
+      Row(Modifier.padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        repeat(WELCOME_PAGES) { index ->
+          Box(
+            Modifier
+              .size(if (index == pager.currentPage) 8.dp else 6.dp)
+              .clip(CircleShape)
+              .background(if (index == pager.currentPage) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+          )
+        }
+      }
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        Button(
+          onClick = { if (last) onNext() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
+          modifier = Modifier.fillMaxWidth(),
+          shape = RoundedCornerShape(12.dp),
+          contentPadding = PaddingValues(vertical = 12.dp),
+          colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+          ),
+        ) {
+          Text(
+            text = if (last) stringResource(StringsR.string.onboarding_welcome_get_started) else "Next",
+            style = MaterialTheme.typography.bodyLarge,
+          )
+        }
+        Text(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 16.dp, bottom = 8.dp),
+          text = stringResource(StringsR.string.onboarding_welcome_terms),
+          textAlign = TextAlign.Center,
+          style = MaterialTheme.typography.bodyMedium,
+          lineHeight = 22.sp,
+          color = MaterialTheme.colorScheme.outline,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun WelcomePage() {
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
       Box(
         modifier = Modifier
           .weight(1f)
@@ -89,41 +159,8 @@ private fun OnboardingWelcome(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
 
-      Column(
-        modifier = Modifier
-          .weight(1f)
-          .fillMaxWidth(),
-        verticalArrangement = Arrangement.Bottom,
-        horizontalAlignment = Alignment.CenterHorizontally,
-      ) {
-        Button(
-          onClick = onNext,
-          modifier = Modifier.fillMaxWidth(),
-          shape = RoundedCornerShape(12.dp),
-          contentPadding = PaddingValues(vertical = 12.dp),
-          colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-          ),
-        ) {
-          Text(
-            text = stringResource(StringsR.string.onboarding_welcome_get_started),
-            style = MaterialTheme.typography.bodyLarge,
-          )
-        }
-        Text(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 16.dp, bottom = 8.dp),
-          text = stringResource(StringsR.string.onboarding_welcome_terms),
-          textAlign = TextAlign.Center,
-          style = MaterialTheme.typography.bodyMedium,
-          lineHeight = 22.sp,
-          color = MaterialTheme.colorScheme.outline,
-        )
-      }
+      Box(Modifier.weight(1f))
     }
-  }
 }
 
 @Composable

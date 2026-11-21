@@ -331,13 +331,17 @@ internal fun BookOverview(
     }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val scope = rememberCoroutineScope()
+    voice.features.ebook.LibrariesWhatsNewSheet()
     Scaffold(
         containerColor = RavenTheme.colors.bgMain,
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             if (viewState.interfacePreferences.mode == voice.core.data.InterfaceMode.DEFAULT && !viewState.searchActive) {
-                DefaultLibraryHeader(viewState.interfacePreferences, onSortChange, onProfileClick, viewState.readerLevel, viewState.readerBadge, viewState.readerBadgeEarned)
+                Column {
+                    DefaultLibraryHeader(viewState.interfacePreferences, onSortChange, onProfileClick, viewState.readerLevel, viewState.readerBadge, viewState.readerBadgeEarned)
+                    voice.features.ebook.EbookShelfIfTogether()
+                }
             } else {
                 BookOverviewTopBar(
                     viewState = viewState,

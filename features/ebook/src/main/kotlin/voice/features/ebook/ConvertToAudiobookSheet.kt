@@ -78,6 +78,26 @@ fun ConvertToAudiobookSheet(
     ) {
       Text("Make an audiobook", style = MaterialTheme.typography.titleLarge)
       Text(document.title, color = RavenTheme.colors.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      val consented by graph.ebookPreferences.conversionConsent.collectAsState()
+      var confirmed by remember { mutableStateOf(false) }
+      if (!consented) {
+        Text("Before you start", color = RavenTheme.colors.title)
+        Text(
+          "Make audiobooks only from books you own or have permission to copy. The audio is for your own personal use. Do not share, sell, or upload it unless the rights holder allows it. Copyright rules differ between countries.",
+          fontSize = 13.sp,
+          color = RavenTheme.colors.caption,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Checkbox(checked = confirmed, onCheckedChange = { confirmed = it })
+          Text("I own this book or have permission, and the audio is for my personal use.", fontSize = 13.sp)
+        }
+        Button(
+          onClick = { graph.ebookPreferences.acceptConversionTerms() },
+          enabled = confirmed,
+          modifier = Modifier.fillMaxWidth(),
+        ) { Text("Continue") }
+        return@Column
+      }
       when (val current = state) {
         is ConversionState.Running -> {
           Text("Recording chapter ${current.chapter} of ${current.totalChapters}: ${current.chapterTitle}", color = RavenTheme.colors.title)
