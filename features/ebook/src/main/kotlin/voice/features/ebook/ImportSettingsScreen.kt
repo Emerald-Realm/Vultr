@@ -47,11 +47,10 @@ fun ImportSettingsScreen() {
       color = RavenTheme.colors.caption,
     )
     Spacer(Modifier.height(16.dp))
-    DocumentFormat.entries.forEach { format ->
+    DocumentFormat.entries.filter { it.supported }.forEach { format ->
       Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
           Text(format.label, color = if (format.supported) RavenTheme.colors.title else RavenTheme.colors.caption)
-          if (!format.supported) Text("Not supported yet", fontSize = 12.sp, color = RavenTheme.colors.caption)
         }
         Switch(
           checked = format in enabled,
