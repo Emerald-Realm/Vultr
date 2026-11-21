@@ -26,6 +26,10 @@ internal fun InterfaceModeDialog(
     onDismiss: () -> Unit,
 ) {
     var choice by remember { mutableStateOf(selected) }
+    // In "Together" mode the library mixes square and portrait covers in a masonry grid, which
+    // has no 3×3 form.
+    val together = voice.core.common.rootGraphAs<voice.features.ebook.EbookGraph>().ebookPreferences.libraryMode.value ==
+        voice.features.ebook.LibraryMode.Together
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = RavenTheme.colors.bgMain,
@@ -100,6 +104,10 @@ internal fun NewLayoutDialog(
     onDismiss: () -> Unit,
 ) {
     var choice by remember { mutableStateOf(selected) }
+    // In "Together" mode the library mixes square and portrait covers in a masonry grid, which
+    // has no 3×3 form.
+    val together = voice.core.common.rootGraphAs<voice.features.ebook.EbookGraph>().ebookPreferences.libraryMode.value ==
+        voice.features.ebook.LibraryMode.Together
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = RavenTheme.colors.bgMain,
@@ -115,9 +123,14 @@ internal fun NewLayoutDialog(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         layouts.forEach { layout ->
                             val active = layout == choice
-                            val tint = if (active) RavenTheme.colors.primary else RavenTheme.colors.title
+                            val available = !(together && layout == LibraryLayout.GRID_3)
+                            val tint = when {
+                                !available -> RavenTheme.colors.caption.copy(alpha = 0.4f)
+                                active -> RavenTheme.colors.primary
+                                else -> RavenTheme.colors.title
+                            }
                             Column(
-                                Modifier.weight(1f).selectable(active, role = Role.RadioButton, onClick = {
+                                Modifier.weight(1f).selectable(active, enabled = available, role = Role.RadioButton, onClick = {
                                     choice = layout
                                 }),
                                 horizontalAlignment = Alignment.CenterHorizontally,

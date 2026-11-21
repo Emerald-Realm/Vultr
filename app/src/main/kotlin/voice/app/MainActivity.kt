@@ -4,6 +4,10 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
 import android.provider.Settings
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -98,25 +102,32 @@ class MainActivity : AppCompatActivity() {
                         backStack = backStack,
                         sceneStrategies = listOf(dialogStrategy),
                         transitionSpec = {
-                            if (targetState.key is Destination.Playback) {
-                                slideInVertically(
-                                    animationSpec = tween(PlayerTransitionMillis),
-                                    initialOffsetY = { it },
-                                ) togetherWith ExitTransition.None
-                            } else {
-                                EnterTransition.None togetherWith ExitTransition.None
+                            when {
+                                targetState.key is Destination.Playback ->
+                                    slideInVertically(tween(PlayerTransitionMillis, easing = EmphasizedEasing), initialOffsetY = { it }) togetherWith
+                                        fadeOut(tween(ExitMillis))
+                                isTopLevel(initialState.key) && isTopLevel(targetState.key) ->
+                                    tabTransition(topLevelIndex(initialState.key), topLevelIndex(targetState.key))
+                                else ->
+                                    (slideInHorizontally(tween(EnterMillis, easing = EmphasizedEasing)) { it / 6 } + fadeIn(tween(EnterMillis, easing = EmphasizedEasing))) togetherWith
+                                        (slideOutHorizontally(tween(EnterMillis, easing = EmphasizedEasing)) { -it / 12 } + fadeOut(tween(ExitMillis)))
                             }
                         },
                         popTransitionSpec = {
-                            if (initialState.key is Destination.Playback) {
-                                EnterTransition.None togetherWith
-                                    slideOutVertically(
-                                        animationSpec = tween(PlayerTransitionMillis),
-                                        targetOffsetY = { it },
-                                    )
-                            } else {
-                                EnterTransition.None togetherWith ExitTransition.None
+                            when {
+                                initialState.key is Destination.Playback ->
+                                    fadeIn(tween(ExitMillis)) togetherWith
+                                        slideOutVertically(tween(PlayerTransitionMillis, easing = EmphasizedEasing), targetOffsetY = { it })
+                                isTopLevel(initialState.key) && isTopLevel(targetState.key) ->
+                                    tabTransition(topLevelIndex(initialState.key), topLevelIndex(targetState.key))
+                                else ->
+                                    (slideInHorizontally(tween(EnterMillis, easing = EmphasizedEasing)) { -it / 12 } + fadeIn(tween(EnterMillis))) togetherWith
+                                        (slideOutHorizontally(tween(EnterMillis, easing = EmphasizedEasing)) { it / 6 } + fadeOut(tween(ExitMillis)))
                             }
+                        },
+                        predictivePopTransitionSpec = {
+                            (slideInHorizontally(tween(EnterMillis, easing = EmphasizedEasing)) { -it / 12 } + fadeIn(tween(EnterMillis))) togetherWith
+                                (slideOutHorizontally(tween(EnterMillis, easing = EmphasizedEasing)) { it / 6 } + fadeOut(tween(ExitMillis)))
                         },
                         onBack = {
                             if (backStack.size > 1) {
@@ -214,4 +225,38 @@ class MainActivity : AppCompatActivity() {
                 flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
             }
     }
+}
+
+// Material 3 "emphasized" easing: a quick start that settles gently, so screens feel placed,
+// not dropped. Durations follow Material's medium range.
+private val EmphasizedEasing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
+private const val EnterMillis = 320
+private const val ExitMillis = 180
+
+/** Screens reached from the dock. Moving between them slides in the direction of the tab. */
+private val topLevelOrder = listOf(
+    Destination.LibrarySearch,
+    Destination.BookOverview,
+    Destination.EbookLibrary,
+    Destination.CombinedLibrary,
+    Destination.Profile,
+    Destination.Settings,
+)
+
+private fun isTopLevel(key: Any?): Boolean = key in topLevelOrder
+
+private fun topLevelIndex(key: Any?): Int = topLevelOrder.indexOf(key)
+
+private fun tabTransition(
+    from: Int,
+    to: Int,
+): androidx.compose.animation.ContentTransform {
+    val direction = if (to >= from) 1 else -1
+    return (
+        slideInHorizontally(tween(EnterMillis, easing = EmphasizedEasing)) { direction * it / 10 } +
+            fadeIn(tween(EnterMillis, easing = EmphasizedEasing))
+        ) togetherWith (
+        slideOutHorizontally(tween(EnterMillis, easing = EmphasizedEasing)) { -direction * it / 10 } +
+            fadeOut(tween(ExitMillis))
+        )
 }
