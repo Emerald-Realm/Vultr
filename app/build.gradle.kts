@@ -89,7 +89,9 @@ android {
       }
     }
     getByName("debug") {
-      isMinifyEnabled = false
+      // Shrinks the test APK from about 110 MB to a size close to what Play delivers. Code is
+      // still debuggable; the mapping file is in build/outputs/mapping.
+      isMinifyEnabled = true
       applicationIdSuffix = ".debug"
       versionNameSuffix = "-debug"
       // The voice runtimes ship native code for four CPU types. A test APK for a phone needs
@@ -137,6 +139,20 @@ android {
       add("META-INF/atomicfu.kotlin_module")
       add("META-INF/core.kotlin_module")
     }
+    // Native code that the voice runtimes ship but Raven never loads. MediaPipe's text to speech
+    // loads only libmediapipe_tasks_audio_jni; libmediapipe_tasks_jni serves other audio tasks.
+    // sherpa-onnx's JNI library needs only ONNX Runtime, not its C and C++ API libraries.
+    // JNA ships CPU types that Android phones do not use.
+    jniLibs.excludes += listOf(
+      "**/libmediapipe_tasks_jni.so",
+      "**/libsherpa-onnx-c-api.so",
+      "**/libsherpa-onnx-cxx-api.so",
+      "lib/mips/**",
+      "lib/mips64/**",
+      "lib/loongarch64/**",
+      "lib/riscv64/**",
+      "lib/armeabi/**",
+    )
   }
 
   buildFeatures {
@@ -144,6 +160,11 @@ android {
   }
 
   androidComponents {
+    // Debug APKs are copied to a phone by hand, so their file size matters more than install
+    // speed: keep native code compressed inside the APK.
+    onVariants(selector().withBuildType("debug")) { variant ->
+      variant.packaging.jniLibs.useLegacyPackaging.set(true)
+    }
     onVariants(selector().withBuildType("release")) { variant ->
       val hasSigningConfig = variant.productFlavors.any { (_, flavor) ->
         when (flavor) {
