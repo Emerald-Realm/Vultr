@@ -165,6 +165,11 @@ private fun Settings(
             SettingsSectionContent {
                 LibraryModeRow()
                 SettingsRow(
+                    label = "Voices",
+                    value = "Download and save audiobook voices",
+                    onClick = { voice.core.common.rootGraphAs<voice.features.ebook.EbookGraph>().ebookNavigator.goTo(voice.navigation.Destination.Voices) },
+                )
+                SettingsRow(
                     label = "Book import",
                     value = "File types for the E-book Library",
                     onClick = { listener.openBookImport() },
