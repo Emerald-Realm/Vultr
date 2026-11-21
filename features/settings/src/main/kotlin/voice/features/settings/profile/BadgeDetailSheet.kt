@@ -114,16 +114,10 @@ private fun BadgePage(
       fontWeight = FontWeight.SemiBold,
       textAlign = TextAlign.Center,
     )
-    Spacer(Modifier.height(4.dp))
-    Text(
-      text = if (badge.hours == 1) "1 hour of listening" else "${badge.hours} hours of listening",
-      fontSize = 16.sp,
-      color = RavenTheme.colors.subTitle,
-    )
     Spacer(Modifier.height(20.dp))
     if (earned) {
       Text(
-        text = "Congratulations! You unlocked this badge.",
+        text = "Unlocked at ${if (badge.hours == 1) "1 hour" else "${badge.hours} hours"} of listening.",
         style = MaterialTheme.typography.bodyMedium,
         color = RavenTheme.colors.title,
         textAlign = TextAlign.Center,
