@@ -1,0 +1,217 @@
+package voice.features.ebook
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import voice.core.data.ebook.EbookDao
+import voice.core.data.ebook.Libraries
+import voice.core.data.ebook.LibraryMembership
+import voice.core.data.ebook.ReadingProgress
+import voice.core.data.ebook.ReadingSettingsRow
+import voice.core.data.ebook.SourceDocument
+import voice.core.logging.api.Logger
+import java.io.File
+import java.util.UUID
+import java.util.zip.ZipInputStream
+
+sealed interface ImportResult {
+  data class Imported(val document: SourceDocument, val alreadyPresent: Boolean) : ImportResult
+
+  data class Rejected(val reason: String) : ImportResult
+}
+
+@SingleIn(AppScope::class)
+@Inject
+class EbookRepository(
+  private val context: Context,
+  private val dao: EbookDao,
+  private val preferences: EbookPreferences,
+) {
+
+  private val json = Json { ignoreUnknownKeys = true }
+
+  fun documents(library: String): Flow<List<SourceDocument>> = dao.documentsIn(library)
+
+  fun progress(): Flow<List<ReadingProgress>> = dao.allProgress()
+
+  fun document(id: String): Flow<SourceDocument?> = dao.documentFlow(id)
+
+  suspend fun getDocument(id: String): SourceDocument? = dao.document(id)
+
+  /** Imports a document by reference. The source file is never copied or changed. */
+  suspend fun import(
+    uri: Uri,
+    addToEbookLibrary: Boolean,
+  ): ImportResult = withContext(Dispatchers.IO) {
+    try {
+      try {
+        context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      } catch (e: SecurityException) {
+        Logger.w(e, "No persistable permission for $uri")
+      }
+      dao.documentBySource(uri.toString())?.let { existing ->
+        if (addToEbookLibrary) dao.putMembership(LibraryMembership(existing.id, Libraries.EBOOK, System.currentTimeMillis()))
+        return@withContext ImportResult.Imported(existing, alreadyPresent = true)
+      }
+      val (name, size) = nameAndSize(uri)
+      val head = context.contentResolver.openInputStream(uri)?.use { it.readHead(4096) } ?: error("Cannot open file")
+      val format = DocumentFormat.detect(head, name) {
+        context.contentResolver.openInputStream(uri)!!.use { DocumentFormat.zipEntryNames(ZipInputStream(it)) }
+      } ?: return@withContext ImportResult.Rejected("Raven does not recognise this file type.")
+      if (!format.supported) return@withContext ImportResult.Rejected("${format.label} files are not supported yet.")
+      if (format !in preferences.enabledFormats.value) {
+        return@withContext ImportResult.Rejected("${format.label} import is turned off in Settings.")
+      }
+
+      val id = UUID.randomUUID().toString()
+      val fallbackTitle = name?.substringBeforeLast('.') ?: "Untitled"
+      var title = fallbackTitle
+      var author: String? = null
+      var chapterCount = 0
+      var cover: File? = null
+      if (format == DocumentFormat.PDF) {
+        context.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+          PdfRenderer(descriptor).use { renderer ->
+            chapterCount = renderer.pageCount
+            cover = renderPdfCover(renderer, id)
+          }
+        }
+      } else {
+        val manifest = DocumentConverter.convert(format, { context.contentResolver.openInputStream(uri)!! }, workDir(id), fallbackTitle)
+        File(workDir(id), MANIFEST).writeText(json.encodeToString(DocumentManifest.serializer(), manifest))
+        title = manifest.title?.takeIf { it.isNotBlank() } ?: fallbackTitle
+        author = manifest.author
+        chapterCount = manifest.chapters.size
+        cover = manifest.coverFile?.let { File(workDir(id), it) }?.takeIf { it.exists() }
+      }
+      val bounds = cover?.let { file ->
+        BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeFile(file.path, it) }
+      }
+      val document = SourceDocument(
+        id = id,
+        sourceUri = uri.toString(),
+        format = format.name,
+        title = title,
+        author = author,
+        coverPath = cover?.path,
+        coverWidth = bounds?.outWidth?.takeIf { it > 0 },
+        coverHeight = bounds?.outHeight?.takeIf { it > 0 },
+        chapterCount = chapterCount,
+        sizeBytes = size,
+        addedAt = System.currentTimeMillis(),
+      )
+      dao.putDocument(document)
+      if (addToEbookLibrary) dao.putMembership(LibraryMembership(id, Libraries.EBOOK, System.currentTimeMillis()))
+      ImportResult.Imported(document, alreadyPresent = false)
+    } catch (e: Exception) {
+      Logger.w(e, "Import failed for $uri")
+      ImportResult.Rejected("Raven could not read this file.")
+    }
+  }
+
+  suspend fun removeFromEbookLibrary(documentId: String) {
+    dao.removeMembership(documentId, Libraries.EBOOK)
+  }
+
+  /** Rebuilds the reader chapters when the app storage was cleared. */
+  suspend fun manifest(document: SourceDocument): DocumentManifest? = withContext(Dispatchers.IO) {
+    val format = DocumentFormat.valueOf(document.format)
+    if (!format.reflowable) return@withContext null
+    val file = File(workDir(document.id), MANIFEST)
+    if (!file.exists()) {
+      val uri = Uri.parse(document.sourceUri)
+      val manifest = DocumentConverter.convert(format, { context.contentResolver.openInputStream(uri)!! }, workDir(document.id), document.title)
+      file.writeText(json.encodeToString(DocumentManifest.serializer(), manifest))
+    }
+    json.decodeFromString(DocumentManifest.serializer(), file.readText())
+  }
+
+  fun workDir(documentId: String): File = File(context.filesDir, "ebooks/$documentId")
+
+  suspend fun readingProgress(documentId: String): ReadingProgress? = dao.progress(documentId)
+
+  suspend fun saveProgress(progress: ReadingProgress) {
+    dao.putProgress(progress)
+  }
+
+  suspend fun globalSettings(): ReadingSettings = dao.settings(GLOBAL)?.let(::decodeSettings) ?: ReadingSettings()
+
+  /** The book's own settings, or null when it follows the global defaults. */
+  suspend fun bookSettings(documentId: String): ReadingSettings? = dao.settings(documentId)?.let(::decodeSettings)
+
+  suspend fun saveGlobalSettings(settings: ReadingSettings) {
+    dao.putSettings(ReadingSettingsRow(GLOBAL, json.encodeToString(ReadingSettings.serializer(), settings)))
+  }
+
+  suspend fun saveBookSettings(
+    documentId: String,
+    settings: ReadingSettings?,
+  ) {
+    if (settings == null) {
+      dao.deleteSettings(documentId)
+    } else {
+      dao.putSettings(ReadingSettingsRow(documentId, json.encodeToString(ReadingSettings.serializer(), settings)))
+    }
+  }
+
+  private fun decodeSettings(row: ReadingSettingsRow): ReadingSettings? = runCatching {
+    json.decodeFromString(ReadingSettings.serializer(), row.json)
+  }.getOrNull()
+
+  private fun renderPdfCover(
+    renderer: PdfRenderer,
+    id: String,
+  ): File? = runCatching {
+    if (renderer.pageCount == 0) return null
+    renderer.openPage(0).use { page ->
+      val width = 600
+      val height = (width * page.height / page.width.toFloat()).toInt().coerceIn(1, 1600)
+      val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+      bitmap.eraseColor(Color.WHITE)
+      page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+      val file = File(context.filesDir, "ebook-covers/$id.jpg").apply { parentFile?.mkdirs() }
+      file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+      bitmap.recycle()
+      file
+    }
+  }.getOrNull()
+
+  private fun nameAndSize(uri: Uri): Pair<String?, Long> {
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+      if (cursor.moveToFirst()) return cursor.getString(0) to (cursor.getLong(1))
+    }
+    return uri.lastPathSegment to 0L
+  }
+
+  fun openPdf(document: SourceDocument): ParcelFileDescriptor? = context.contentResolver.openFileDescriptor(Uri.parse(document.sourceUri), "r")
+
+  private companion object {
+    const val GLOBAL = "global"
+    const val MANIFEST = "raven_manifest.json"
+  }
+}
+
+// InputStream.readNBytes needs API 33.
+private fun java.io.InputStream.readHead(limit: Int): ByteArray {
+  val buffer = ByteArray(limit)
+  var read = 0
+  while (read < limit) {
+    val count = read(buffer, read, limit - read)
+    if (count < 0) break
+    read += count
+  }
+  return buffer.copyOf(read)
+}

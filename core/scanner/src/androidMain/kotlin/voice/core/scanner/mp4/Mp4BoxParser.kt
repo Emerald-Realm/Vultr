@@ -5,30 +5,32 @@ import androidx.media3.container.Mp4Box
 import androidx.media3.extractor.ExtractorInput
 import dev.zacsweers.metro.Inject
 import voice.core.logging.api.Logger
+import voice.core.scanner.mp4.visitor.AtomVisitor
 import voice.core.scanner.mp4.visitor.ChapVisitor
 import voice.core.scanner.mp4.visitor.ChplVisitor
+import voice.core.scanner.mp4.visitor.Co64Visitor
 import voice.core.scanner.mp4.visitor.MdhdVisitor
 import voice.core.scanner.mp4.visitor.StcoVisitor
 import voice.core.scanner.mp4.visitor.StscVisitor
+import voice.core.scanner.mp4.visitor.StszVisitor
 import voice.core.scanner.mp4.visitor.SttsVisitor
+import voice.core.scanner.mp4.visitor.TkhdVisitor
+
+private val TRAK_PATH = listOf("moov", "trak")
 
 @Inject
-internal class Mp4BoxParser(
-  stscVisitor: StscVisitor,
-  mdhdVisitor: MdhdVisitor,
-  sttsVisitor: SttsVisitor,
-  stcoVisitor: StcoVisitor,
-  chplVisitor: ChplVisitor,
-  chapVisitor: ChapVisitor,
-) {
+internal class Mp4BoxParser {
 
-  private val visitors = listOf(
-    stscVisitor,
-    mdhdVisitor,
-    sttsVisitor,
-    stcoVisitor,
-    chplVisitor,
-    chapVisitor,
+  private val visitors: List<AtomVisitor> = listOf(
+    TkhdVisitor(),
+    StscVisitor(),
+    MdhdVisitor(),
+    SttsVisitor(),
+    StcoVisitor(),
+    Co64Visitor(),
+    StszVisitor(),
+    ChplVisitor(),
+    ChapVisitor(),
   )
   private val visitorByPath = visitors.associateBy { it.path }
 
@@ -73,27 +75,31 @@ internal class Mp4BoxParser(
         headerSize = Mp4Box.LONG_HEADER_SIZE
       }
 
-      val payloadSize = (atomSize - headerSize).toInt()
+      if (atomSize == 0L) {
+        val end = if (parentEnd != Long.MAX_VALUE) parentEnd else input.length
+        if (end < 0) return
+        atomSize = end - input.position + headerSize
+      }
+      require(atomSize >= headerSize) { "Invalid or oversized MP4 atom" }
+      val payloadSize = atomSize - headerSize
       val payloadEnd = input.position + payloadSize
       val currentPath = path + atomType
-      Logger.d("Current path: $currentPath, atomType: $atomType")
 
       val visitor = visitorByPath[currentPath]
 
       when {
-        visitor != null -> {
-          Logger.v("Found ${visitor.path.last()}!")
-          scratch.reset(payloadSize)
-          if (!input.readFully(scratch.data, 0, payloadSize, true)) {
+        visitor != null && payloadSize <= visitor.maxPayloadBytes -> {
+          scratch.reset(payloadSize.toInt())
+          if (!input.readFully(scratch.data, 0, payloadSize.toInt(), true)) {
             return
           }
           visitor.visit(scratch, parseOutput)
-
-          if (parseOutput.chplChapters.isNotEmpty()) {
-            return
-          }
         }
-        visitors.any { it.path.startsWith(currentPath) } -> {
+
+        visitor == null && visitors.any { it.path.startsWith(currentPath) } -> {
+          if (currentPath == TRAK_PATH) {
+            parseOutput.tracks += Mp4Track()
+          }
           parseBoxes(
             input = input,
             path = currentPath,
@@ -101,27 +107,35 @@ internal class Mp4BoxParser(
             scratch = scratch,
             parseOutput = parseOutput,
           )
-
-          if (parseOutput.chplChapters.isNotEmpty()) {
-            return
-          }
         }
+
         else -> {
-          if (!input.skipFully(payloadSize, true)) {
+          if (visitor != null) {
+            Logger.v("Skipping ${visitor.path.last()} with $payloadSize bytes")
+          }
+          if (!input.skipPayload(payloadSize)) {
             return
           }
         }
       }
 
       if (input.position < payloadEnd) {
-        if (!input.skipFully((payloadEnd - input.position).toInt(), true)) {
+        if (!input.skipPayload(payloadEnd - input.position)) {
           return
         }
       }
     }
   }
 
-  private fun List<String>.startsWith(other: List<String>): Boolean {
-    return take(other.size) == other
+  private fun List<String>.startsWith(other: List<String>): Boolean = take(other.size) == other
+}
+
+private fun ExtractorInput.skipPayload(bytes: Long): Boolean {
+  var remaining = bytes
+  while (remaining > 0L) {
+    val step = remaining.coerceAtMost(1_048_576L).toInt()
+    if (!skipFully(step, true)) return false
+    remaining -= step
   }
+  return true
 }

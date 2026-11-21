@@ -1,5 +1,6 @@
 package voice.core.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Ignore
 import androidx.room.PrimaryKey
@@ -19,17 +20,40 @@ public data class Chapter(
   val duration: Long,
   val fileLastModified: Instant,
   val markData: List<MarkData>,
+  @ColumnInfo(defaultValue = "0")
+  val parserVersion: Int = CHAPTER_PARSER_VERSION,
+  @ColumnInfo(defaultValue = "NULL")
+  val generatedMarkData: List<MarkData>? = null,
+  @ColumnInfo(defaultValue = "NULL")
+  val generatedMethod: String? = null,
+  @ColumnInfo(defaultValue = "0")
+  val useGeneratedMarks: Boolean = false,
 ) : Comparable<Chapter> {
 
+  /** The marks playback and the UI use: generated ones when the listener chose them. */
   @Ignore
-  val chapterMarks: List<ChapterMark> = parseMarkData()
+  val chapterMarks: List<ChapterMark> = parseMarkData(activeMarkData)
+
+  @Ignore
+  val originalChapterMarks: List<ChapterMark> = parseMarkData(markData)
 
   override fun compareTo(other: Chapter): Int {
     return id.compareTo(other.id)
   }
 }
 
-private fun Chapter.parseMarkData(): List<ChapterMark> {
+public val Chapter.activeMarkData: List<MarkData>
+  get() = generatedMarkData?.takeIf { useGeneratedMarks } ?: markData
+
+public val Chapter.hasGeneratedMarks: Boolean get() = !generatedMarkData.isNullOrEmpty()
+
+/**
+ * Bump when the scanner reads chapter metadata differently, so stored chapters are parsed again.
+ * 1: per-sample QuickTime chapter tracks, co64, chapter track preferred over a truncated chpl.
+ */
+public const val CHAPTER_PARSER_VERSION: Int = 1
+
+public fun Chapter.parseMarkData(markData: List<MarkData>): List<ChapterMark> {
   return try {
     val positions = markData.map { it.startMs }.toSet()
     val sorted = markData.filterNot { it.startMs - 1 in positions || it.startMs < 0 }
@@ -42,7 +66,7 @@ private fun Chapter.parseMarkData(): List<ChapterMark> {
 
     val result = mutableListOf<ChapterMark>()
     for ((index, mark) in sorted.withIndex()) {
-      val name = mark.name
+      val name = mark.name.ifBlank { "Chapter ${index + 1}" }
       val previous = result.lastOrNull()
       val next = sorted.getOrNull(index + 1)
 

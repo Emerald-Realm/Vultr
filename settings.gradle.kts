@@ -60,6 +60,7 @@ include(":core:strings")
 include(":core:ui")
 
 include(":features:bookOverview")
+include(":features:ebook")
 include(":features:cover")
 include(":features:folderPicker")
 include(":features:onboarding")

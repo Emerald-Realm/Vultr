@@ -2,7 +2,6 @@ package voice.core.scanner.mp4.visitor
 
 import androidx.media3.common.util.ParsableByteArray
 import dev.zacsweers.metro.Inject
-import voice.core.logging.api.Logger
 import voice.core.scanner.mp4.Mp4ChpaterExtractorOutput
 import voice.core.scanner.mp4.StscEntry
 
@@ -16,23 +15,14 @@ internal class StscVisitor : AtomVisitor {
     buffer: ParsableByteArray,
     parseOutput: Mp4ChpaterExtractorOutput,
   ) {
-    val version = buffer.readUnsignedByte()
-    if (version != 0) {
-      Logger.w("Unexpected version $version in stsc atom, expected 0")
-    } else {
-      buffer.skipBytes(3) // flags
-      val numberOfEntries = buffer.readUnsignedIntToInt()
-      Logger.v("Number of entries in stsc: $numberOfEntries")
-      val stscEntriesForTrack = (0 until numberOfEntries).map {
-        val firstChunk = buffer.readUnsignedInt()
-        val samplesPerChunk = buffer.readUnsignedIntToInt()
-        buffer.skipBytes(4) // skip sample description index
-        StscEntry(
-          firstChunk = firstChunk,
-          samplesPerChunk = samplesPerChunk,
-        )
-      }
-      parseOutput.stscEntries.add(stscEntriesForTrack)
+    buffer.skipBytes(4)
+    val count = buffer.readUnsignedIntToInt()
+    require(count <= buffer.bytesLeft() / 12) { "Truncated stsc table" }
+    parseOutput.currentTrack?.stscEntries = List(count) {
+      val firstChunk = buffer.readUnsignedInt()
+      val samplesPerChunk = buffer.readUnsignedIntToInt()
+      buffer.skipBytes(4)
+      StscEntry(firstChunk = firstChunk, samplesPerChunk = samplesPerChunk)
     }
   }
 }

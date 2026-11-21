@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
@@ -15,11 +16,14 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.ui.Modifier
-import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.core.net.toUri
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.scene.DialogSceneStrategy
@@ -41,140 +45,173 @@ import voice.navigation.Navigator
 
 @ContributesTo(AppScope::class)
 interface MainActivityGraph {
-  fun inject(activity: MainActivity)
+    fun inject(activity: MainActivity)
 }
 
 class MainActivity : AppCompatActivity() {
+    @Inject
+    private lateinit var navigator: Navigator
 
-  @Inject
-  private lateinit var navigator: Navigator
+    @Inject
+    lateinit var defaultShellModel: DefaultShellModel
 
-  @Inject
-  lateinit var navEntryResolver: NavEntryResolver
+    @Inject
+    lateinit var navEntryResolver: NavEntryResolver
 
-  @Inject
-  private lateinit var startDestinationProvider: StartDestinationProvider
+    @Inject
+    private lateinit var startDestinationProvider: StartDestinationProvider
 
-  @Inject
-  private lateinit var analytics: Analytics
+    @Inject
+    private lateinit var analytics: Analytics
 
-  override fun onCreate(savedInstanceState: Bundle?) {
-    rootGraphAs<MainActivityGraph>().inject(this)
-    super.onCreate(savedInstanceState)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        rootGraphAs<MainActivityGraph>().inject(this)
+        super.onCreate(savedInstanceState)
 
-    enableEdgeToEdge()
+        enableEdgeToEdge()
 
-    setContent {
-      @Suppress("UNCHECKED_CAST")
-      val backStack = rememberNavBackStack(*startDestinationProvider(intent).toTypedArray()) as MutableList<Destination.Compose>
-      LaunchedEffect(backStack.last()) {
-        analytics.screenView(backStack.last().trackingName)
-      }
-      VoiceTheme {
-        val dialogStrategy = remember { DialogSceneStrategy<Destination.Compose>() }
-
-        NavDisplay(
-          modifier = Modifier
-            .fillMaxSize()
-            .background(RavenTheme.colors.bgMain)
-            .safeDrawingPadding(),
-          backStack = backStack,
-          sceneStrategies = listOf(dialogStrategy),
-          transitionSpec = {
-            if (targetState.key is Destination.Playback) {
-              slideInVertically(
-                animationSpec = tween(PlayerTransitionMillis),
-                initialOffsetY = { it },
-              ) togetherWith ExitTransition.None
-            } else {
-              EnterTransition.None togetherWith ExitTransition.None
+        setContent {
+            @Suppress("UNCHECKED_CAST")
+            val backStack = rememberNavBackStack(*startDestinationProvider(intent).toTypedArray()) as MutableList<Destination.Compose>
+            LaunchedEffect(backStack.last()) {
+                analytics.screenView(backStack.last().trackingName)
             }
-          },
-          popTransitionSpec = {
-            if (initialState.key is Destination.Playback) {
-              EnterTransition.None togetherWith slideOutVertically(
-                animationSpec = tween(PlayerTransitionMillis),
-                targetOffsetY = { it },
-              )
-            } else {
-              EnterTransition.None togetherWith ExitTransition.None
-            }
-          },
-          onBack = {
-            if (backStack.size > 1) {
-              backStack.removeLastOrNull()
-            }
-          },
-          entryProvider = { key ->
-            navEntryResolver.create(key)
-          },
-        )
+            VoiceTheme {
+                AchievementCelebrations(defaultShellModel)
+                val dialogStrategy = remember { DialogSceneStrategy<Destination.Compose>() }
 
-        LaunchedEffect(navigator) {
-          navigator.navigationCommands.collect { command ->
-            when (command) {
-              is NavigationCommand.GoTo -> {
-                when (val destination = command.destination) {
-                  is Destination.Compose -> {
-                    backStack += destination
-                  }
-                  is Destination.Activity -> {
-                    startActivity(destination.intent)
-                  }
-                  Destination.BatteryOptimization -> {
-                    toBatteryOptimizations()
-                  }
-                  is Destination.Website -> {
-                    try {
-                      startActivity(Intent(Intent.ACTION_VIEW, destination.url.toUri()))
-                    } catch (exception: ActivityNotFoundException) {
-                      Logger.w(exception)
+                val interfacePrefs by defaultShellModel.preferences.data.collectAsState(initial = null)
+                val dockVisible =
+                    interfacePrefs?.mode == voice.core.data.InterfaceMode.DEFAULT &&
+                        backStack.lastOrNull() in
+                        listOf(Destination.BookOverview, Destination.EbookLibrary, Destination.Profile, Destination.Settings, Destination.LibrarySearch)
+                androidx.compose.foundation.layout.Column(
+                    Modifier.fillMaxSize().background(RavenTheme.colors.bgMain).then(if (dockVisible) Modifier.imePadding() else Modifier),
+                ) {
+                    NavDisplay(
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .background(RavenTheme.colors.bgMain)
+                                .then(if (dockVisible) Modifier.statusBarsPadding() else Modifier.safeDrawingPadding()),
+                        backStack = backStack,
+                        sceneStrategies = listOf(dialogStrategy),
+                        transitionSpec = {
+                            if (targetState.key is Destination.Playback) {
+                                slideInVertically(
+                                    animationSpec = tween(PlayerTransitionMillis),
+                                    initialOffsetY = { it },
+                                ) togetherWith ExitTransition.None
+                            } else {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            }
+                        },
+                        popTransitionSpec = {
+                            if (initialState.key is Destination.Playback) {
+                                EnterTransition.None togetherWith
+                                    slideOutVertically(
+                                        animationSpec = tween(PlayerTransitionMillis),
+                                        targetOffsetY = { it },
+                                    )
+                            } else {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            }
+                        },
+                        onBack = {
+                            if (backStack.size > 1) {
+                                backStack.removeLastOrNull()
+                            }
+                        },
+                        entryProvider = { key ->
+                            navEntryResolver.create(key)
+                        },
+                    )
+
+                    if (dockVisible) {
+                        DefaultDock(defaultShellModel, backStack.lastOrNull()) { destination ->
+                            if (destination == Destination.FolderPicker) {
+                                backStack += destination
+                            } else {
+                                backStack.clear()
+                                backStack.add(Destination.BookOverview)
+                                if (destination != Destination.BookOverview) backStack.add(destination)
+                            }
+                        }
                     }
-                  }
                 }
-              }
-              NavigationCommand.GoBack -> {
-                if (backStack.size > 1) {
-                  backStack.removeLastOrNull()
+
+                LaunchedEffect(navigator) {
+                    navigator.navigationCommands.collect { command ->
+                        when (command) {
+                            is NavigationCommand.GoTo -> {
+                                when (val destination = command.destination) {
+                                    is Destination.Compose -> {
+                                        backStack += destination
+                                    }
+
+                                    is Destination.Activity -> {
+                                        startActivity(destination.intent)
+                                    }
+
+                                    Destination.BatteryOptimization -> {
+                                        toBatteryOptimizations()
+                                    }
+
+                                    is Destination.Website -> {
+                                        try {
+                                            startActivity(Intent(Intent.ACTION_VIEW, destination.url.toUri()))
+                                        } catch (exception: ActivityNotFoundException) {
+                                            Logger.w(exception)
+                                        }
+                                    }
+                                }
+                            }
+
+                            NavigationCommand.GoBack -> {
+                                if (backStack.size > 1) {
+                                    backStack.removeLastOrNull()
+                                }
+                            }
+
+                            is NavigationCommand.SetRoot -> {
+                                backStack.clear()
+                                backStack.add(command.root)
+                            }
+                        }
+                    }
                 }
-              }
-              is NavigationCommand.SetRoot -> {
-                backStack.clear()
-                backStack.add(command.root)
-              }
+
+                ReviewFeature(
+                    automaticReminderAllowed = backStack.lastOrNull() is Destination.BookOverview,
+                )
             }
-          }
         }
-
-        ReviewFeature(
-          automaticReminderAllowed = backStack.lastOrNull() is Destination.BookOverview,
-        )
-      }
     }
-  }
 
-  private fun toBatteryOptimizations() {
-    val intent = Intent()
-      .apply {
-        @Suppress("BatteryLife")
-        action = Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
-        data = "package:$packageName".toUri()
-      }
-    try {
-      startActivity(intent)
-    } catch (e: ActivityNotFoundException) {
-      Logger.w(e, "Can't request ignoring battery optimizations")
+    private fun toBatteryOptimizations() {
+        val intent =
+            Intent()
+                .apply {
+                    @Suppress("BatteryLife")
+                    action = Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+                    data = "package:$packageName".toUri()
+                }
+        try {
+            startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            Logger.w(e, "Can't request ignoring battery optimizations")
+        }
     }
-  }
 
-  companion object {
+    companion object {
+        const val NI_GO_TO_BOOK = "niGotoBook"
+        private const val PlayerTransitionMillis = 260
 
-    const val NI_GO_TO_BOOK = "niGotoBook"
-    private const val PlayerTransitionMillis = 260
-
-    fun goToBookIntent(context: Context) = Intent(context, MainActivity::class.java).apply {
-      putExtra(NI_GO_TO_BOOK, true)
-      flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
+        fun goToBookIntent(context: Context) =
+            Intent(context, MainActivity::class.java).apply {
+                putExtra(NI_GO_TO_BOOK, true)
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
+            }
     }
-  }
 }

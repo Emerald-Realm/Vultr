@@ -6,6 +6,8 @@ import voice.core.data.MarkData
 import voice.core.logging.api.Logger
 import voice.core.scanner.mp4.Mp4ChpaterExtractorOutput
 
+// Nero chapter list. The format has no public spec; this follows FFmpeg's mov_read_chpl,
+// which reads a one-byte count and 64-bit start times for every version.
 @Inject
 internal class ChplVisitor : AtomVisitor {
 
@@ -17,34 +19,24 @@ internal class ChplVisitor : AtomVisitor {
   ) {
     buffer.setPosition(0)
     val version = buffer.readUnsignedByte()
-    buffer.skipBytes(3) // flags
-
-    if (version != 0 && version != 1) {
-      Logger.w("Unexpected version $version in chpl atom, expected 0 or 1")
-      return
-    }
-
-    if (version == 1) {
+    buffer.skipBytes(3)
+    if (version != 0) {
       buffer.skipBytes(4)
     }
-
     val chapterCount = buffer.readUnsignedByte()
-
-    val chapters = (0 until chapterCount).map {
-      val timestamp = if (version == 0) {
-        buffer.readUnsignedInt()
-      } else {
-        buffer.readUnsignedLongToLong()
+    val chapters = mutableListOf<MarkData>()
+    repeat(chapterCount) {
+      if (buffer.bytesLeft() < 9) {
+        Logger.w("Truncated chpl atom after ${chapters.size} of $chapterCount chapters")
+        parseOutput.chplChapters = chapters
+        return
       }
-
-      val titleLength = buffer.readUnsignedByte()
+      val timestamp = buffer.readLong()
+      val titleLength = buffer.readUnsignedByte().coerceAtMost(buffer.bytesLeft())
       val title = buffer.readString(titleLength)
-
-      // Convert from 100ns units to milliseconds (10,000 units per ms)
-      val startTimeMs = timestamp / 10_000
-      MarkData(startMs = startTimeMs, name = title)
+      // 100 ns units
+      chapters += MarkData(startMs = timestamp / 10_000, name = title)
     }
-
     parseOutput.chplChapters = chapters
   }
 }

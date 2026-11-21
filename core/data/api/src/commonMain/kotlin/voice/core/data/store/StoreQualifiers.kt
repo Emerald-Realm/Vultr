@@ -52,3 +52,6 @@ public annotation class ListeningStatsStore
 
 @Qualifier
 public annotation class RatingReminderStateStore
+
+@Qualifier
+public annotation class InterfacePreferencesStore

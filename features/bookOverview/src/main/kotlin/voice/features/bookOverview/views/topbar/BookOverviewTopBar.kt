@@ -84,8 +84,13 @@ private fun MyLibraryHeader(
       .padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
+    var choosingLibrary by remember { mutableStateOf(false) }
+    if (choosingLibrary) {
+      voice.features.ebook.LibraryChooserSheet(voice.core.data.ebook.Libraries.AUDIOBOOK) { choosingLibrary = false }
+    }
     Text(
-      text = "My Library",
+      text = "My Library ▾",
+      modifier = Modifier.clickable(onClickLabel = "Choose library") { choosingLibrary = true },
       fontSize = 24.sp,
       fontWeight = FontWeight.Medium,
       letterSpacing = (-0.12).sp,

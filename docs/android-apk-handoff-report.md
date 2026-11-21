@@ -13,7 +13,7 @@ has no Raven upload signing credentials.
 
 ## Artifacts
 
-| Flavor | Absolute path | Size | SHA-256 |
+| Flavor | Repository-relative path | Size | SHA-256 |
 | --- | --- | ---: | --- |
 | Play debug | `app/build/outputs/apk/play/debug/app-play-debug.apk` | 82,970,264 bytes | `bad78d9d9aa16a3f2b0d23978bcb8a08fd7e322f4948ca8614f5dc74b85b1aef` |
 | GitHub debug | `app/build/outputs/apk/github/debug/app-github-debug.apk` | 81,760,588 bytes | `92f6e0e7e143d3fa0a902526e7e5474f1c5f2f3a2d45a90c2b51d85d243db928` |

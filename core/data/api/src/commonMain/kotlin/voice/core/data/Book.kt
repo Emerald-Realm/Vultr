@@ -49,3 +49,9 @@ public data class Book(
     return this
   }
 }
+
+/** A book counts as finished once playback sits within the last few seconds, matching the library's Completed tab. */
+public val Book.isFinished: Boolean
+  get() = duration > 0L && position >= duration - FINISHED_TOLERANCE_MS
+
+private const val FINISHED_TOLERANCE_MS = 5_000L
