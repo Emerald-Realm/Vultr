@@ -26,6 +26,7 @@ class EditBookViewModel(
   private val navigator: Navigator,
   private val descriptionLookup: DescriptionLookup,
   private val chapterReprocessor: ChapterReprocessor,
+  private val coverRefresher: voice.core.scanner.CoverRefresher,
   @Assisted
   private val bookId: BookId,
 ) {
@@ -125,6 +126,14 @@ class EditBookViewModel(
 
   fun onPickCover(uri: Uri) {
     navigator.goTo(Destination.EditCover(bookId, uri))
+  }
+
+  fun refreshCover() {
+    scope.launch {
+      val found = coverRefresher.refresh(bookId)
+      val cover = repo.get(bookId)?.content?.cover?.takeIf { found }
+      _form.value = _form.value?.copy(cover = cover?.let { ImmutableFile(File(it)) })
+    }
   }
 
   fun onDownloadCover() {
