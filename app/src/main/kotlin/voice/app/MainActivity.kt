@@ -81,6 +81,21 @@ class MainActivity : AppCompatActivity() {
                 analytics.screenView(backStack.last().trackingName)
             }
             VoiceTheme {
+                // The system bars stay fully transparent so the app's own background runs behind
+                // them in one colour. The icon colour follows Raven's theme, which can differ from
+                // the phone's, and Android's grey contrast scrim behind 3-button navigation is off.
+                val darkTheme = RavenTheme.colors.isDark
+                LaunchedEffect(darkTheme) {
+                    val style = if (darkTheme) {
+                        androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    }
+                    enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                        window.isNavigationBarContrastEnforced = false
+                    }
+                }
                 AchievementCelebrations(defaultShellModel)
                 val dialogStrategy = remember { DialogSceneStrategy<Destination.Compose>() }
 

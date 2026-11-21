@@ -58,6 +58,12 @@ interface EbookNavEntries {
 
   @Provides
   @IntoSet
+  fun conversionsEntry(): NavEntryProvider<*> = NavEntryProvider<Destination.Conversions> { key ->
+    NavEntry(key) { ConversionsScreen() }
+  }
+
+  @Provides
+  @IntoSet
   fun voicesEntry(): NavEntryProvider<*> = NavEntryProvider<Destination.Voices> { key ->
     NavEntry(key) { voice.features.ebook.voices.VoicesScreen() }
   }

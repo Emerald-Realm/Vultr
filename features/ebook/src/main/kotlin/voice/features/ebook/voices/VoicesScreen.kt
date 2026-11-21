@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -55,6 +56,7 @@ fun VoicesScreen() {
   val states by installer.states.collectAsState()
   val savedVoices by saved.voices.collectAsState()
   val playing by previewer.playing.collectAsState()
+  val loading by previewer.loading.collectAsState()
   var tab by remember { mutableStateOf(VoicesTab.Voices) }
   var phoneVoices by remember { mutableStateOf<List<SavedVoice>?>(null) }
   var removing by remember { mutableStateOf<TtsModel?>(null) }
@@ -98,6 +100,7 @@ fun VoicesScreen() {
             subtitle = (VoiceCatalog.model(voice.modelId)?.name ?: "Phone voice") +
               if (installer.isInstalled(voice.modelId)) "" else " · not downloaded",
             isPlaying = playing == voice.key,
+                isLoading = loading == voice.key,
             canPreview = installer.isInstalled(voice.modelId),
             onPreview = { if (playing == voice.key) previewer.stop() else previewer.speak(voice, PREVIEW_TEXT) },
             trailing = { IconAction(UiR.drawable.ic_mage_trash, "Remove ${voice.name}") { saved.remove(voice.key) } },
@@ -142,6 +145,7 @@ fun VoicesScreen() {
                 title = voice.name,
                 subtitle = listOf(voice.accent, voice.gender).filter { it.isNotBlank() }.joinToString(" · "),
                 isPlaying = playing == voice.key,
+                isLoading = loading == voice.key,
                 canPreview = installed || voice.sampleUrl != null,
                 onPreview = {
                   when {
@@ -167,6 +171,7 @@ fun VoicesScreen() {
                 title = voice.name,
                 subtitle = voice.detail,
                 isPlaying = playing == voice.key,
+                isLoading = loading == voice.key,
                 canPreview = true,
                 onPreview = { if (playing == voice.key) previewer.stop() else previewer.speak(voice, PREVIEW_TEXT) },
                 trailing = { SaveButton(isSaved, saved.isFull, { saved.save(voice) }, { saved.remove(voice.key) }) },
@@ -222,18 +227,25 @@ private fun VoiceRow(
   title: String,
   subtitle: String,
   isPlaying: Boolean,
+  isLoading: Boolean = false,
   canPreview: Boolean,
   onPreview: () -> Unit,
   trailing: @Composable () -> Unit,
 ) {
   Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-    IconAction(
-      if (isPlaying) UiR.drawable.ic_mage_stop_circle else UiR.drawable.ic_mage_play_circle,
-      if (isPlaying) "Stop preview" else "Preview $title",
-      enabled = canPreview,
-      tint = RavenTheme.colors.primary,
-      onClick = onPreview,
-    )
+    if (isLoading) {
+      androidx.compose.foundation.layout.Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        androidx.compose.material3.CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = RavenTheme.colors.primary)
+      }
+    } else {
+      IconAction(
+        if (isPlaying) UiR.drawable.ic_mage_stop_circle else UiR.drawable.ic_mage_play_circle,
+        if (isPlaying) "Stop preview" else "Preview $title",
+        enabled = canPreview,
+        tint = RavenTheme.colors.primary,
+        onClick = onPreview,
+      )
+    }
     Column(Modifier.weight(1f)) {
       Text(title, fontSize = 15.sp, color = RavenTheme.colors.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
       if (subtitle.isNotBlank()) Text(subtitle, fontSize = 12.sp, color = RavenTheme.colors.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)

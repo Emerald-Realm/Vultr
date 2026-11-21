@@ -90,6 +90,7 @@ private fun FolderOverviewView(
     modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
     topBar = {
       MediumTopAppBar(
+        colors = voice.core.ui.ravenTopAppBarColors(),
         scrollBehavior = scrollBehavior,
         title = {
           Text(text = stringResource(StringsR.string.audiobook_folders_title))

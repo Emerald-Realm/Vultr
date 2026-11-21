@@ -14,6 +14,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import voice.core.data.ebook.EbookDao
@@ -43,9 +44,20 @@ class EbookRepository(
 
   private val json = Json { ignoreUnknownKeys = true }
 
-  fun documents(library: String): Flow<List<SourceDocument>> = dao.documentsIn(library)
+  // Kept warm for the whole app, so returning to a library shows its books in the first frame
+  // instead of an empty screen while the database is read again.
+  private val cacheScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+  private val documentFlows = mutableMapOf<String, kotlinx.coroutines.flow.StateFlow<List<SourceDocument>?>>()
+  private val progressFlow = dao.allProgress()
+    .stateIn(cacheScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptyList())
 
-  fun progress(): Flow<List<ReadingProgress>> = dao.allProgress()
+  fun documents(library: String): kotlinx.coroutines.flow.StateFlow<List<SourceDocument>?> = synchronized(documentFlows) {
+    documentFlows.getOrPut(library) {
+      dao.documentsIn(library).stateIn(cacheScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
+    }
+  }
+
+  fun progress(): kotlinx.coroutines.flow.StateFlow<List<ReadingProgress>> = progressFlow
 
   fun document(id: String): Flow<SourceDocument?> = dao.documentFlow(id)
 
@@ -196,6 +208,26 @@ class EbookRepository(
     DocumentFormat.RTF -> listOf("rtf")
     DocumentFormat.HTML -> listOf("html", "htm", "xhtml")
     DocumentFormat.MARKDOWN -> listOf("md", "markdown")
+  }
+
+  /** "Mark as completed" (1) or "Mark as not started" (0), like the audiobook library. */
+  suspend fun markProgress(
+    document: SourceDocument,
+    finished: Boolean,
+  ) {
+    val current = dao.progress(document.id)
+    val lastChapter = (document.chapterCount - 1).coerceAtLeast(0)
+    dao.putProgress(
+      ReadingProgress(
+        documentId = document.id,
+        chapterIndex = if (finished) lastChapter else 0,
+        chapterFraction = if (finished) 1f else 0f,
+        pdfPage = if (finished) lastChapter else 0,
+        pdfMode = current?.pdfMode.orEmpty(),
+        progress = if (finished) 1f else 0f,
+        lastOpenedAt = current?.lastOpenedAt ?: System.currentTimeMillis(),
+      ),
+    )
   }
 
   suspend fun removeFromEbookLibrary(documentId: String) {
