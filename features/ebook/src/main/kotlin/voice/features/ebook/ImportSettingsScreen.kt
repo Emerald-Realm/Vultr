@@ -35,20 +35,12 @@ fun ImportSettingsScreen() {
     Modifier
       .fillMaxSize()
       .statusBarsPadding()
-      .verticalScroll(rememberScrollState())
-      .padding(horizontal = 20.dp),
+      .verticalScroll(rememberScrollState()),
   ) {
-    TextButton(onClick = { graph.ebookNavigator.goBack() }) { Text("‹ Back") }
-    Text("Book import", style = MaterialTheme.typography.headlineSmall)
-    Spacer(Modifier.height(4.dp))
-    Text(
-      "Choose which kinds of files Raven offers when you import a book to read. Turning a type off does not remove books you already added.",
-      fontSize = 14.sp,
-      color = RavenTheme.colors.caption,
-    )
-    Spacer(Modifier.height(16.dp))
+    ScreenHeader("Book import", onBack = { graph.ebookNavigator.goBack() })
+    Text("File types", Modifier.padding(horizontal = 20.dp), fontSize = 13.sp, color = RavenTheme.colors.caption)
     DocumentFormat.entries.filter { it.supported }.forEach { format ->
-      Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+      Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
           Text(format.label, color = if (format.supported) RavenTheme.colors.title else RavenTheme.colors.caption)
         }

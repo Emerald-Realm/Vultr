@@ -72,12 +72,12 @@ class DocumentConverterTest {
   fun `reader style puts the listener's choices last`() {
     val html = ReaderHtml.wrap(
       "<html><head></head><body><p>x</p></body></html>",
-      ReadingSettings(fontSizeSp = 22, marginLeftDp = 10, marginRightDp = 30, lineHeight = 1.8f, paragraphSpacingEm = 1.2f),
+      ReadingSettings(fontSizeSp = 22, horizontalPaddingDp = 10, verticalPaddingDp = 30, lineHeight = 1.8f, paragraphSpacingEm = 1.2f),
       darkSystem = false,
       startFraction = 0f,
     )
     assertTrue(html.contains("font-size: 22px !important"))
-    assertTrue(html.contains("padding: 24px 30px 24px 10px !important"))
+    assertTrue(html.contains("padding: 94px 10px 118px 10px !important"))
     assertTrue(html.contains("line-height: 1.8 !important"))
     assertTrue(html.contains("margin-bottom: 1.2em !important"))
   }

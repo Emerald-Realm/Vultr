@@ -24,9 +24,15 @@ To show the book, Raven stores derived copies **on your device only**, in the ap
 
 ## Text-to-speech audiobooks
 
-When you choose to make an audiobook from a book, Raven sends the book's text to the text-to-speech engine installed on your phone, for example Google's Speech Services or Samsung's engine. Raven offers only voices that work **without an internet connection**, so the text stays on your device. The engine is part of your phone, not of Raven, and its maker's own privacy policy applies to it.
+When you choose to make an audiobook from a book, Raven turns its text into speech **on your device**, with a voice model you downloaded or with your phone's own speech engine. If you choose a phone voice, the text goes to that engine (for example Google's Speech Services); Raven lists only phone voices that work offline, and the engine's maker's privacy policy applies to it.
 
 The audio files Raven creates are stored in the app's private storage and appear in your Audiobook Library. Raven never uploads them.
+
+## Voice downloads
+
+Raven can make audiobooks with voice models that you download inside the app (Kokoro, Phonon and Piper). The download happens only when you tap it. Raven then requests the model files from **Hugging Face** (huggingface.co) or **GitHub** (github.com), and those services receive your device's IP address and basic request information under their own privacy policies. No account, book text or personal data is sent. When you play a voice sample before downloading, Raven streams that sample from Hugging Face in the same way.
+
+After a model is downloaded, every audiobook is made on your device, without an internet connection.
 
 ## Chapter detection
 
@@ -34,7 +40,7 @@ When you ask Raven to reprocess chapters or to find chapters from long pauses, R
 
 ## Internet access
 
-Raven requests the `INTERNET` permission for two optional features. Raven never contacts these services on its own; each request happens only when you start the feature.
+Raven requests the `INTERNET` permission for optional features: cover search, description lookup, and voice downloads (described above). Raven never contacts these services on its own; each request happens only when you start the feature.
 
 - **Online cover search.** When you search for a cover image, the title or search term you type is sent to the public image-search provider (DuckDuckGo) to return results.
 - **Book description lookup.** When you open the description editor for a book, Raven looks up a description for that book. The book's title and author, as they appear in your library, are sent to:
@@ -47,7 +53,7 @@ No account, device identifier or other personal information is attached to these
 
 ## Permissions and why they are used
 
-- **Internet / Network state** — optional online cover search and book description lookup only (see above).
+- **Internet / Network state** — optional online cover search, book description lookup, and voice model downloads only (see above).
 - **Foreground service / media playback** — to keep playing audio and show media controls while the app is in the background.
 - **Wake lock** — to keep playback running with the screen off.
 - **Ignore battery optimizations** (optional, only if you grant it) — to prevent the system from stopping long playback sessions.

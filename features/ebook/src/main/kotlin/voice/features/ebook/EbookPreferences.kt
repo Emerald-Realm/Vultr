@@ -48,7 +48,8 @@ class EbookPreferences(context: Context) {
 
   /** The library the Library tab and app start open, from the listener's setting. */
   fun homeLibrary(): String = when (_libraryMode.value) {
-    LibraryMode.AudiobooksFirst, LibraryMode.Together -> Libraries.AUDIOBOOK
+    LibraryMode.AudiobooksFirst -> Libraries.AUDIOBOOK
+    LibraryMode.Together -> TOGETHER
     LibraryMode.EbooksFirst -> Libraries.EBOOK
     LibraryMode.RememberLast -> _lastLibrary.value
   }
@@ -84,9 +85,12 @@ class EbookPreferences(context: Context) {
   }
 }
 
+/** The home library value for the combined masonry library. */
+const val TOGETHER: String = "together"
+
 enum class LibraryMode(val label: String, val detail: String) {
   AudiobooksFirst("Audiobooks first", "Two libraries. Raven opens the Audiobook Library."),
   EbooksFirst("E-books first", "Two libraries. Raven opens the E-book Library."),
   RememberLast("Remember my last choice", "Two libraries. Raven opens the one you used last."),
-  Together("Together", "One library. Your e-books appear on a shelf above your audiobooks."),
+  Together("Together", "One library with audiobooks and e-books side by side."),
 }

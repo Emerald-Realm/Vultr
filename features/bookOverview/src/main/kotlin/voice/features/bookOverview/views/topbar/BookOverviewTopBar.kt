@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,13 +89,19 @@ private fun MyLibraryHeader(
     if (choosingLibrary) {
       voice.features.ebook.LibraryChooserSheet(voice.core.data.ebook.Libraries.AUDIOBOOK) { choosingLibrary = false }
     }
-    Text(
-      text = "My Library ▾",
+    Row(
       modifier = Modifier.clickable(onClickLabel = "Choose library") { choosingLibrary = true },
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+      text = "My Library",
       fontSize = 24.sp,
       fontWeight = FontWeight.Medium,
       letterSpacing = (-0.12).sp,
-    )
+      )
+      Spacer(Modifier.width(4.dp))
+      Icon(painter = painterResource(UiR.drawable.ic_mage_chevron_down), contentDescription = null, modifier = Modifier.size(20.dp))
+    }
     Spacer(Modifier.weight(1F))
     IconButton(onClick = onSearchClick) {
       Icon(painter = painterResource(UiR.drawable.ic_mage_search), contentDescription = null)
