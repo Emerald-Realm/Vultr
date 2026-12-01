@@ -1,5 +1,6 @@
 package voice.core.scanner.silence
 
+import kotlin.jvm.JvmName
 import kotlin.math.roundToInt
 
 /**

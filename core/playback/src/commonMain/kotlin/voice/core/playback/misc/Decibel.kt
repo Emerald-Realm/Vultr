@@ -1,5 +1,6 @@
 package voice.core.playback.misc
 
+import kotlin.jvm.JvmInline
 import kotlinx.serialization.Serializable
 
 @JvmInline
