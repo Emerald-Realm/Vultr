@@ -150,7 +150,7 @@ private fun HistoryRow(
           text = buildString {
             if (entry.chapterName != null) {
               append(entry.chapterName)
-              append(" - ")
+              append(" · ")
             }
             append(entry.positionText)
           },

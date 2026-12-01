@@ -17,28 +17,29 @@ import voice.core.initializer.AppInitializer
 
 @ContributesIntoSet(AppScope::class)
 class UIAppStartInitializer(
-  private val application: Application,
-  @DarkThemeStore
-  private val themeModeStore: DataStore<ThemeMode>,
-  private val scope: CoroutineScope,
+    private val application: Application,
+    @DarkThemeStore
+    private val themeModeStore: DataStore<ThemeMode>,
+    private val scope: CoroutineScope,
 ) : AppInitializer {
-
-  override fun onAppStart() {
-    Coil.setImageLoader(
-      ImageLoader.Builder(application)
-        .addLastModifiedToFileCacheKey(false)
-        .build(),
-    )
-    themeModeStore.data
-      .distinctUntilChanged()
-      .onEach { themeMode ->
-        val nightMode = when (themeMode) {
-          ThemeMode.FollowSystem -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-          ThemeMode.Light -> AppCompatDelegate.MODE_NIGHT_NO
-          ThemeMode.Dark -> AppCompatDelegate.MODE_NIGHT_YES
-        }
-        AppCompatDelegate.setDefaultNightMode(nightMode)
-      }
-      .launchIn(scope)
-  }
+    override fun onAppStart() {
+        Coil.setImageLoader(
+            ImageLoader
+                .Builder(application)
+                .components { add(coil.decode.SvgDecoder.Factory()) }
+                .addLastModifiedToFileCacheKey(false)
+                .build(),
+        )
+        themeModeStore.data
+            .distinctUntilChanged()
+            .onEach { themeMode ->
+                val nightMode =
+                    when (themeMode) {
+                        ThemeMode.FollowSystem -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+                        ThemeMode.Light -> AppCompatDelegate.MODE_NIGHT_NO
+                        ThemeMode.Dark -> AppCompatDelegate.MODE_NIGHT_YES
+                    }
+                AppCompatDelegate.setDefaultNightMode(nightMode)
+            }.launchIn(scope)
+    }
 }

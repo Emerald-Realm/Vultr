@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <!-- Shows the chapter being made, outside the app. Asked for at the first Generate. -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+  <!-- Android 11+ hides text-to-speech engines unless the app declares that it looks for them. -->
+  <queries>
+    <intent>
+      <action android:name="android.intent.action.TTS_SERVICE" />
+    </intent>
+  </queries>
+
+  <application>
+    <!-- Keeps audiobook making at full speed while the screen is off. -->
+    <service
+      android:name="voice.features.ebook.ConversionService"
+      android:exported="false"
+      android:foregroundServiceType="dataSync|mediaProcessing" />
+  </application>
+</manifest>

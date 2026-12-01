@@ -24,19 +24,19 @@ internal class Mp4ChapterExtractor(
     val dataSource = DefaultDataSource.Factory(context).createDataSource()
 
     try {
-      dataSource.open(DataSpec(uri))
-      val input = DefaultExtractorInput(dataSource, 0, C.LENGTH_UNSET.toLong())
-      val topLevelResult = boxParser(input)
-      val trackId = topLevelResult.chapterTrackId
-      when {
-        topLevelResult.chplChapters.isNotEmpty() -> {
-          topLevelResult.chplChapters
-        }
-        trackId != null -> {
-          chapterTrackProcessor(uri, dataSource, trackId, topLevelResult)
-        }
-        else -> emptyList()
+      val length = dataSource.open(DataSpec(uri))
+      val input = DefaultExtractorInput(dataSource, 0, if (length == C.LENGTH_UNSET.toLong()) C.LENGTH_UNSET.toLong() else length)
+      val parsed = boxParser(input)
+      val chpl = parsed.chplChapters
+      val trackChapters = try {
+        chapterTrackProcessor(uri, dataSource, parsed)
+      } catch (e: Exception) {
+        Logger.w(e, "Failed to read MP4 chapter track")
+        emptyList()
       }
+      Logger.d("MP4 chapters: chpl=${chpl.size}, chapter track=${trackChapters.size}")
+      // chpl holds at most 255 entries, so a longer chapter track is the complete list.
+      if (trackChapters.size > chpl.size) trackChapters else chpl
     } catch (e: Exception) {
       Logger.w(e, "Failed to extract MP4 chapters")
       emptyList()

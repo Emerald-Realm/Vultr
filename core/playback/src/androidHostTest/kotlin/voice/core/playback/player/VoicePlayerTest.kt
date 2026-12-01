@@ -104,6 +104,7 @@ class VoicePlayerTest {
     autoRewindAmountStore = autoRewindAmountStore,
     scope = scope,
     chapterRepo = mockk {
+      every { marksChanged } returns kotlinx.coroutines.flow.emptyFlow()
       coEvery { this@mockk.get(any()) } answers {
         currentBook.chapters.single { it.id == firstArg() }
       }

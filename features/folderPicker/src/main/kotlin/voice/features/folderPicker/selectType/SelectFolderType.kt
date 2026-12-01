@@ -254,6 +254,7 @@ private fun AppBar(
   onBackClick: () -> Unit,
 ) {
   TopAppBar(
+    colors = voice.core.ui.ravenTopAppBarColors(),
     scrollBehavior = scrollBehavior,
     navigationIcon = {
       IconButton(onClick = onBackClick) {

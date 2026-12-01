@@ -12,7 +12,6 @@ import voice.core.data.folders.FolderType
 import voice.core.data.store.OnboardingCompletedStore
 import voice.features.folderPicker.folderPicker.FileTypeSelection
 import voice.navigation.Destination
-import voice.navigation.Destination.SelectFolderType
 import voice.navigation.Navigator
 import voice.navigation.Origin
 
@@ -32,21 +31,19 @@ class AddContentViewModel(
     uri: Uri,
     type: FileTypeSelection,
   ) {
-    when (type) {
-      FileTypeSelection.File -> {
-        audiobookFolders.add(uri, FolderType.SingleFile)
-        finishOnboardingIfNeeded()
-        navigator.setRoot(Destination.BookOverview)
-      }
-      FileTypeSelection.Folder -> {
-        navigator.goTo(
-          SelectFolderType(
-            uri = uri,
-            origin = origin,
-          ),
-        )
-      }
+    if (type == FileTypeSelection.File) {
+      audiobookFolders.add(uri, FolderType.SingleFile)
+      finishOnboardingIfNeeded()
+      navigator.setRoot(Destination.BookOverview)
+      return
     }
+    navigator.goTo(
+      Destination.ImportBooks(
+        folders = listOf(uri.toString()),
+        onlyNew = false,
+        next = if (origin == Origin.Onboarding) Destination.ImportNext.AddEbooks else Destination.ImportNext.Library,
+      ),
+    )
   }
 
   private fun finishOnboardingIfNeeded() {

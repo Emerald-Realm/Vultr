@@ -24,5 +24,14 @@ Raven is built with open-source libraries including, among others:
 - Kotlin & KotlinX Coroutines / Serialization (Apache License 2.0)
 - Coil image loading (Apache License 2.0)
 - Material Components for Android (Apache License 2.0)
+- Phonon runtime wrapper from gradium-ai/xn-ptts (MIT or Apache License 2.0)
+- JNA (Apache License 2.0 or LGPL 2.1)
+- OkHttp (Apache License 2.0)
+
+## Voice models
+
+Voice models are not part of the app; you download them in Settings › Voices.
+
+- Phonon 31M English and its voices by Gradium (Apache License 2.0). The voice samples inside the app were made with this model.
 
 Each library remains under its own license. See the project's dependency manifest (`gradle/libs.versions.toml`) for the complete list.

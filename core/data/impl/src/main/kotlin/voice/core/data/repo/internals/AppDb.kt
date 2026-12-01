@@ -9,6 +9,12 @@ import voice.core.data.Bookmark
 import voice.core.data.Chapter
 import voice.core.data.ListeningSession
 import voice.core.data.RecentBookSearch
+import voice.core.data.ebook.AudiobookConversion
+import voice.core.data.ebook.EbookDao
+import voice.core.data.ebook.LibraryMembership
+import voice.core.data.ebook.ReadingProgress
+import voice.core.data.ebook.ReadingSettingsRow
+import voice.core.data.ebook.SourceDocument
 import voice.core.data.repo.internals.dao.BookContentDao
 import voice.core.data.repo.internals.dao.BookSearchFts
 import voice.core.data.repo.internals.dao.BookmarkDao
@@ -26,6 +32,11 @@ import voice.core.data.repo.internals.migrations.Migration56
     BookSearchFts::class,
     RecentBookSearch::class,
     ListeningSession::class,
+    SourceDocument::class,
+    LibraryMembership::class,
+    ReadingProgress::class,
+    ReadingSettingsRow::class,
+    AudiobookConversion::class,
   ],
   version = AppDb.VERSION,
   autoMigrations = [
@@ -39,6 +50,9 @@ import voice.core.data.repo.internals.migrations.Migration56
     AutoMigration(from = 59, to = 60),
     AutoMigration(from = 60, to = 61, spec = ListeningSessionMigration60::class),
     AutoMigration(from = 61, to = 62),
+    AutoMigration(from = 62, to = 63),
+    AutoMigration(from = 63, to = 64),
+    AutoMigration(from = 64, to = 65),
   ],
 )
 @TypeConverters(Converters::class)
@@ -52,8 +66,10 @@ public abstract class AppDb : RoomDatabase() {
 
   public abstract fun listeningSessionDao(): ListeningSessionDao
 
+  public abstract fun ebookDao(): EbookDao
+
   internal companion object {
-    const val VERSION = 62
+    const val VERSION = 65
     const val DATABASE_NAME = "autoBookDB"
   }
 }

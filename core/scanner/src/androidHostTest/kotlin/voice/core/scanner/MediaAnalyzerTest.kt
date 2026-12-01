@@ -24,12 +24,6 @@ import voice.core.scanner.matroska.MatroskaMetaDataExtractor
 import voice.core.scanner.mp4.ChapterTrackProcessor
 import voice.core.scanner.mp4.Mp4BoxParser
 import voice.core.scanner.mp4.Mp4ChapterExtractor
-import voice.core.scanner.mp4.visitor.ChapVisitor
-import voice.core.scanner.mp4.visitor.ChplVisitor
-import voice.core.scanner.mp4.visitor.MdhdVisitor
-import voice.core.scanner.mp4.visitor.StcoVisitor
-import voice.core.scanner.mp4.visitor.StscVisitor
-import voice.core.scanner.mp4.visitor.SttsVisitor
 import java.io.File
 import kotlin.time.Duration.Companion.minutes
 
@@ -44,14 +38,7 @@ internal class MediaAnalyzerTest {
     context = ApplicationProvider.getApplicationContext(),
     mp4ChapterExtractor = Mp4ChapterExtractor(
       context = ApplicationProvider.getApplicationContext(),
-      boxParser = Mp4BoxParser(
-        stscVisitor = StscVisitor(),
-        mdhdVisitor = MdhdVisitor(),
-        sttsVisitor = SttsVisitor(),
-        stcoVisitor = StcoVisitor(),
-        chplVisitor = ChplVisitor(),
-        chapVisitor = ChapVisitor(),
-      ),
+      boxParser = Mp4BoxParser(),
       chapterTrackProcessor = ChapterTrackProcessor(),
     ),
     matroskaExtractorFactory = MatroskaMetaDataExtractor.Factory(
@@ -177,10 +164,7 @@ internal class MediaAnalyzerTest {
       metadata.title shouldBe "Auphonic Chapter Marks Demo"
       metadata.artist shouldBe "Auphonic"
       metadata.album shouldBe "Auphonic Examples"
-      metadata.chapters shouldContainExactly auphonicChapters.filter {
-        // for some reason only this one is missing in the test files
-        it.name != "Creating a new production"
-      }
+      metadata.chapters shouldContainExactly auphonicChapters
     }
   }
 
@@ -196,6 +180,31 @@ internal class MediaAnalyzerTest {
         MarkData(startMs = 20000L, name = "Chapter 2"),
       )
     }
+  }
+
+  @Test
+  fun `m4b with only a QuickTime chapter track keeps every chapter`() {
+    parse("chapter_track_only.m4b").shouldNotBeNull().chapters.shouldContainExactly(
+      MarkData(startMs = 0L, name = "Opening"),
+      MarkData(startMs = 10000L, name = "Chapter 1"),
+      MarkData(startMs = 20000L, name = "Chapter 2"),
+    )
+  }
+
+  @Test
+  fun `m4b with more chapters than chpl can hold uses the chapter track`() {
+    val chapters = parse("chapters_300.m4b").shouldNotBeNull().chapters
+    chapters.size shouldBe 300
+    chapters.last() shouldBe MarkData(startMs = 299_000L, name = "Chapter 300")
+  }
+
+  @Test
+  fun `mp3 with id3 chapter frames`() {
+    parse("id3_chapters.mp3").shouldNotBeNull().chapters.shouldContainExactly(
+      MarkData(startMs = 0L, name = "Opening"),
+      MarkData(startMs = 10000L, name = "Chapter 1"),
+      MarkData(startMs = 20000L, name = "Chapter 2"),
+    )
   }
 
   companion object {

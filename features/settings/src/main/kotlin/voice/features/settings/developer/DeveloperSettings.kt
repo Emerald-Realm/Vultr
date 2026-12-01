@@ -42,6 +42,7 @@ private fun DeveloperSettings(
     modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
     topBar = {
       TopAppBar(
+        colors = voice.core.ui.ravenTopAppBarColors(),
         scrollBehavior = scrollBehavior,
         title = {
           Text("Developer Menu")

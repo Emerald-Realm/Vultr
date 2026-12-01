@@ -6,11 +6,11 @@ object NaturalOrderComparator {
 
   val uriStringComparator: Comparator<String> = object : Comparator<String> {
     override fun compare(
-      lhs: String,
-      rhs: String,
+      a: String,
+      b: String,
     ): Int {
-      val lhsSegments = lhs.uriPathSegments().flatMap { it.split("/") }
-      val rhsSegments = rhs.uriPathSegments().flatMap { it.split("/") }
+      val lhsSegments = a.uriPathSegments().flatMap { it.split("/") }
+      val rhsSegments = b.uriPathSegments().flatMap { it.split("/") }
 
       val leftSize = lhsSegments.size
       val rightSize = rhsSegments.size

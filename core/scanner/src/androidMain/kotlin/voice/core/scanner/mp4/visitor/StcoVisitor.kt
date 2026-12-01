@@ -2,7 +2,6 @@ package voice.core.scanner.mp4.visitor
 
 import androidx.media3.common.util.ParsableByteArray
 import dev.zacsweers.metro.Inject
-import voice.core.logging.api.Logger
 import voice.core.scanner.mp4.Mp4ChpaterExtractorOutput
 
 // https://developer.apple.com/documentation/quicktime-file-format/chunk_offset_atom
@@ -15,15 +14,9 @@ internal class StcoVisitor : AtomVisitor {
     buffer: ParsableByteArray,
     parseOutput: Mp4ChpaterExtractorOutput,
   ) {
-    val version = buffer.readUnsignedByte()
-    if (version != 0) {
-      Logger.w("Unexpected version $version in stco atom, expected 0")
-    } else {
-      buffer.skipBytes(3) // flags
-      val numberOfEntries = buffer.readUnsignedIntToInt()
-      Logger.v("Number of entries in stco: $numberOfEntries")
-      val chunkOffsets = (0 until numberOfEntries).map { buffer.readUnsignedInt() }
-      parseOutput.chunkOffsets.add(chunkOffsets)
-    }
+    buffer.skipBytes(4)
+    val count = buffer.readUnsignedIntToInt()
+    require(count <= buffer.bytesLeft() / 4) { "Truncated stco table" }
+    parseOutput.currentTrack?.chunkOffsets = List(count) { buffer.readUnsignedInt() }
   }
 }

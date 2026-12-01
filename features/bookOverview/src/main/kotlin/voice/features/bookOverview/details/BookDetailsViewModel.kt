@@ -124,7 +124,12 @@ private fun formatHoursMinutes(ms: Long): String {
   val totalMinutes = ms.coerceAtLeast(0) / 60_000
   val hours = totalMinutes / 60
   val minutes = totalMinutes % 60
-  return if (hours > 0) "${hours}h ${minutes}min" else "${minutes}min"
+  return when {
+    hours > 0 -> "${hours}h ${minutes}min"
+    // A short generated chapter otherwise read "0min".
+    minutes == 0L && ms > 0 -> "<1min"
+    else -> "${minutes}min"
+  }
 }
 
 data class BookDetailsViewState(

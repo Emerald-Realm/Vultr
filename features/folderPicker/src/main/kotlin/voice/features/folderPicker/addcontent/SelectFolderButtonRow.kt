@@ -17,6 +17,8 @@ import voice.core.strings.R
 import voice.core.ui.R as UiR
 import voice.features.folderPicker.folderPicker.FileTypeSelection
 
+// Android's file picker chooses either files or one folder, never both, so Raven imports
+// folders only. The next page lists every book in the folder, and each one can be unticked.
 @Composable
 internal fun SelectFolderButtonRow(onAdd: (FileTypeSelection, Uri) -> Unit) {
   Row(
@@ -25,13 +27,6 @@ internal fun SelectFolderButtonRow(onAdd: (FileTypeSelection, Uri) -> Unit) {
       .padding(horizontal = 20.dp),
     horizontalArrangement = Arrangement.spacedBy(16.dp),
   ) {
-    val openDocumentLauncher = rememberLauncherForActivityResult(
-      ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-      if (uri != null) {
-        onAdd(FileTypeSelection.File, uri)
-      }
-    }
     val documentTreeLauncher =
       rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -48,18 +43,6 @@ internal fun SelectFolderButtonRow(onAdd: (FileTypeSelection, Uri) -> Unit) {
           documentTreeLauncher.launch(null)
         } catch (e: ActivityNotFoundException) {
           Logger.w(e, "Could not add folder")
-        }
-      },
-    )
-    SelectFolderButton(
-      modifier = Modifier.weight(1f),
-      icon = UiR.drawable.ic_mage_file,
-      text = stringResource(id = R.string.select_folder_add_file),
-      onClick = {
-        try {
-          openDocumentLauncher.launch(arrayOf("audio/*"))
-        } catch (e: ActivityNotFoundException) {
-          Logger.w(e, "Could not add file")
         }
       },
     )

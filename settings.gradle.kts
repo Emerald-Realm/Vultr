@@ -39,6 +39,7 @@ develocity {
 
 include(":app")
 include(":navigation")
+include(":shared")
 
 include(":core:analytics:api")
 include(":core:analytics:noop")
@@ -60,6 +61,7 @@ include(":core:strings")
 include(":core:ui")
 
 include(":features:bookOverview")
+include(":features:ebook")
 include(":features:cover")
 include(":features:folderPicker")
 include(":features:onboarding")
