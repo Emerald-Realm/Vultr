@@ -19,13 +19,19 @@ interface EbookGraph {
   val savedVoices: voice.features.ebook.voices.SavedVoices
   val voicePreviewer: voice.features.ebook.voices.VoicePreviewer
   val sampleCache: voice.features.ebook.voices.SampleCache
+  val enginePool: voice.features.ebook.voices.EnginePool
   val folderImporter: FolderImporter
+  val descriptionLookup: DescriptionLookup
   val ebookPlayer: voice.core.playback.PlayerController
+  val libraryRemoval: voice.core.scanner.LibraryRemoval
 
   @voice.core.data.store.InterfacePreferencesStore
   val ebookInterfacePreferences: androidx.datastore.core.DataStore<voice.core.data.InterfacePreferences>
 
   val ebookBookRepository: voice.core.data.repo.BookRepository
+
+  @voice.core.data.store.OnboardingCompletedStore
+  val ebookOnboardingCompleted: androidx.datastore.core.DataStore<Boolean>
 
   @voice.core.data.store.CurrentBookStore
   val ebookCurrentBook: androidx.datastore.core.DataStore<voice.core.data.BookId?>
@@ -74,6 +80,18 @@ interface EbookNavEntries {
   @IntoSet
   fun voicesEntry(): NavEntryProvider<*> = NavEntryProvider<Destination.Voices> { key ->
     NavEntry(key) { voice.features.ebook.voices.VoicesScreen() }
+  }
+
+  @Provides
+  @IntoSet
+  fun importBooksEntry(): NavEntryProvider<*> = NavEntryProvider<Destination.ImportBooks> { key ->
+    NavEntry(key) { ImportBooksScreen(key.folders, key.onlyNew, key.next) }
+  }
+
+  @Provides
+  @IntoSet
+  fun addEbooksEntry(): NavEntryProvider<*> = NavEntryProvider<Destination.AddEbooks> { key ->
+    NavEntry(key) { AddEbooksScreen() }
   }
 
   @Provides

@@ -26,10 +26,8 @@ internal fun InterfaceModeDialog(
     onDismiss: () -> Unit,
 ) {
     var choice by remember { mutableStateOf(selected) }
-    // In "Together" mode the library mixes square and portrait covers in a masonry grid, which
-    // has no 3×3 form.
-    val together = voice.core.common.rootGraphAs<voice.features.ebook.EbookGraph>().ebookPreferences.libraryMode.value ==
-        voice.features.ebook.LibraryMode.Together
+    // Audiobooks and e-books now have their own tabs, so no library mixes both cover shapes.
+    val together = false
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = RavenTheme.colors.bgMain,
@@ -104,10 +102,8 @@ internal fun NewLayoutDialog(
     onDismiss: () -> Unit,
 ) {
     var choice by remember { mutableStateOf(selected) }
-    // In "Together" mode the library mixes square and portrait covers in a masonry grid, which
-    // has no 3×3 form.
-    val together = voice.core.common.rootGraphAs<voice.features.ebook.EbookGraph>().ebookPreferences.libraryMode.value ==
-        voice.features.ebook.LibraryMode.Together
+    // Audiobooks and e-books now have their own tabs, so no library mixes both cover shapes.
+    val together = false
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = RavenTheme.colors.bgMain,

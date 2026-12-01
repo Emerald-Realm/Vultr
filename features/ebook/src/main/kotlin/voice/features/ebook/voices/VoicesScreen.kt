@@ -49,8 +49,6 @@ import voice.features.ebook.ScreenHeader
 import voice.features.ebook.formatBytes
 import voice.core.ui.R as UiR
 
-private enum class VoicesTab(val label: String) { Voices("Voices"), Models("Models") }
-
 @Composable
 fun VoicesScreen() {
   val graph = remember { rootGraphAs<EbookGraph>() }
@@ -62,15 +60,10 @@ fun VoicesScreen() {
   val savedVoices by saved.voices.collectAsState()
   val playing by previewer.playing.collectAsState()
   val loading by previewer.loading.collectAsState()
-  var tab by remember { mutableStateOf(VoicesTab.Voices) }
   var phoneVoices by remember { mutableStateOf<List<SavedVoice>?>(null) }
   var removing by remember { mutableStateOf<TtsModel?>(null) }
   var filter by remember { mutableStateOf(VoiceFilter()) }
   LaunchedEffect(Unit) { phoneVoices = runCatching { SystemSynthesizer.offlineVoices(context) }.getOrDefault(emptyList()) }
-  // Downloaded models get their sample sentences made in the background, one voice at a time.
-  LaunchedEffect(states) {
-    states.filterValues { it == ModelState.Installed }.keys.forEach { graph.sampleCache.prepareModel(it) }
-  }
 
   removing?.let { model ->
     val dependent = savedVoices.filter { it.modelId == model.id }
@@ -96,6 +89,9 @@ fun VoicesScreen() {
     )
   }
 
+  val model = VoiceCatalog.model(VoiceCatalog.PHONON)!!
+  val modelState = states[model.id] ?: ModelState.NotInstalled
+
   RavenScreen {
     ScreenHeader("Voices", onBack = { graph.ebookNavigator.goBack() })
     LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, end = 20.dp, bottom = 40.dp)) {
@@ -105,85 +101,121 @@ fun VoicesScreen() {
           voices = savedVoices,
           playing = playing,
           loading = loading,
-          installed = { installer.isInstalled(it.modelId) },
+          canPlay = { it.modelId != VoiceCatalog.SYSTEM || installer.isInstalled(it.modelId) },
           onPlay = { voice -> if (playing == voice.key) previewer.stop() else previewer.speak(voice) },
           onRemove = { saved.remove(it.key) },
         )
         playing?.takeIf { it.startsWith("!") }?.let { Text(it.drop(1), fontSize = 13.sp, color = RavenTheme.colors.errorBase) }
-        Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          VoicesTab.entries.forEach { option ->
-            FilterChip(selected = tab == option, onClick = { tab = option }, label = { Text(option.label) })
-          }
+      }
+      if (modelState != ModelState.Installed) {
+        item {
+          VoiceDownloadCard(
+            model = model,
+            state = modelState,
+            onInstall = { installer.install(model) },
+            onCancel = { installer.cancel(model.id) },
+          )
         }
       }
-      when (tab) {
-        VoicesTab.Models -> {
-          items(VoiceCatalog.models, key = { it.id }) { model ->
-            ModelCard(
-              model = model,
-              state = states[model.id] ?: ModelState.NotInstalled,
-              onInstall = { installer.install(model) },
-              onCancel = { installer.cancel(model.id) },
-              onRemove = { removing = model },
-            )
-          }
-          item {
-            PhoneVoicesCard {
-              context.startActivity(Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
-          }
+      item {
+        VoiceFilters(filter, onChange = { filter = it })
+      }
+      val all = VoiceCatalog.voices.map { it.toSaved(VoiceCatalog.model(it.modelId)!!) to it.modelId } +
+        phoneVoices.orEmpty().map { it to VoiceCatalog.SYSTEM }
+      val shown = all.filter { (voice, modelId) ->
+        val catalogVoice = VoiceCatalog.voices.firstOrNull { it.key == voice.key }
+        (filter.phone == (modelId == VoiceCatalog.SYSTEM) || filter == VoiceFilter()) &&
+          (filter.gender == null || catalogVoice?.gender.equals(filter.gender, ignoreCase = true)) &&
+          (filter.accent == null || catalogVoice?.accent.equals(filter.accent, ignoreCase = true))
+      }
+      items(shown, key = { it.first.key }) { (voice, modelId) ->
+        val catalogVoice = VoiceCatalog.voices.firstOrNull { it.key == voice.key }
+        val isSaved = savedVoices.any { it.key == voice.key }
+        VoiceListRow(
+          voice = voice,
+          subtitle = if (catalogVoice != null) {
+            listOf(
+              catalogVoice.accent,
+              catalogVoice.gender.replaceFirstChar { it.uppercase() },
+              if (catalogVoice.modelId in PIPER_MODEL_IDS) "Fast" else "",
+            ).filter { it.isNotBlank() }.joinToString(" · ")
+          } else {
+            "Phone voice"
+          },
+          modelId = modelId,
+          isPlaying = playing == voice.key,
+          isLoading = loading == voice.key,
+          canPreview = true,
+          onPreview = { if (playing == voice.key) previewer.stop() else previewer.speak(voice) },
+          trailing = { SaveButton(isSaved, saved.isFull, { saved.save(voice) }, { saved.remove(voice.key) }) },
+        )
+      }
+      if (savedVoices.size >= SavedVoices.MAX_SAVED) {
+        item {
+          Text("All five slots are full. Remove a saved voice to save another.", Modifier.padding(top = 12.dp), fontSize = 13.sp, color = RavenTheme.colors.caption)
         }
-        VoicesTab.Voices -> {
-          item {
-            VoiceFilters(filter, onChange = { filter = it })
-          }
-          val all = VoiceCatalog.models.flatMap { model ->
-            VoiceCatalog.voicesOf(model.id).map { it.toSaved(model) to model.id }
-          } + phoneVoices.orEmpty().map { it to VoiceCatalog.SYSTEM }
-          val shown = all.filter { (voice, modelId) ->
-            val catalogVoice = VoiceCatalog.voices.firstOrNull { it.key == voice.key }
-            val gender = catalogVoice?.gender.orEmpty()
-            val accent = catalogVoice?.accent.orEmpty()
-            (filter.gender == null || gender.equals(filter.gender, ignoreCase = true)) &&
-              (filter.accent == null || accent.equals(filter.accent, ignoreCase = true)) &&
-              (filter.model == null || filter.model == modelId) &&
-              (!filter.downloadedOnly || installer.isInstalled(modelId)) &&
-              (filter.query.isBlank() || voice.name.contains(filter.query, ignoreCase = true))
-          }
-          if (shown.isEmpty()) {
-            item { Text("No voices match.", Modifier.padding(vertical = 24.dp), color = RavenTheme.colors.caption) }
-          }
-          items(shown, key = { it.first.key }) { (voice, modelId) ->
-            val installed = installer.isInstalled(modelId)
-            val catalogVoice = VoiceCatalog.voices.firstOrNull { it.key == voice.key }
-            val isSaved = savedVoices.any { it.key == voice.key }
-            VoiceListRow(
-              voice = voice,
-              subtitle = listOf(
-                catalogVoice?.accent.orEmpty(),
-                catalogVoice?.gender.orEmpty().replaceFirstChar { it.uppercase() },
-                VoiceCatalog.model(modelId)?.name ?: "Phone",
-              ).filter { it.isNotBlank() }.joinToString(" · ") + if (installed) "" else " · not downloaded",
-              modelId = modelId,
-              isPlaying = playing == voice.key,
-              isLoading = loading == voice.key,
-              canPreview = installed || catalogVoice?.sampleUrl != null,
-              onPreview = {
-                when {
-                  playing == voice.key -> previewer.stop()
-                  installed -> previewer.speak(voice)
-                  else -> previewer.playSample(voice.key, catalogVoice!!.sampleUrl!!)
-                }
-              },
-              trailing = { SaveButton(isSaved, saved.isFull, { saved.save(voice) }, { saved.remove(voice.key) }) },
-            )
-          }
-          if (savedVoices.size >= SavedVoices.MAX_SAVED) {
-            item {
-              Text("All five slots are full. Remove a saved voice to save another.", Modifier.padding(top = 12.dp), fontSize = 13.sp, color = RavenTheme.colors.caption)
-            }
-          }
+      }
+      // Phonon's download card sits at the top until it is installed. Each fast Piper model is
+      // its own download, because the listener may want only one of them.
+      val shownModels = VoiceCatalog.models.filter { it.id != VoiceCatalog.PHONON || modelState == ModelState.Installed }
+      item { SectionLabel("Voice models") }
+      items(shownModels, key = { "model-" + it.id }) { shownModel ->
+        ModelCard(
+          model = shownModel,
+          state = states[shownModel.id] ?: ModelState.NotInstalled,
+          onInstall = { installer.install(shownModel) },
+          onCancel = { installer.cancel(shownModel.id) },
+          onRemove = { removing = shownModel },
+        )
+      }
+      item {
+        PhoneVoicesCard {
+          context.startActivity(Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+      }
+    }
+  }
+}
+
+/**
+ * The one download Raven's voices need. Samples play before it, so the listener can choose
+ * first and download once.
+ */
+@Composable
+private fun VoiceDownloadCard(
+  model: TtsModel,
+  state: ModelState,
+  onInstall: () -> Unit,
+  onCancel: () -> Unit,
+) {
+  Surface(
+    modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+    shape = RoundedCornerShape(12.dp),
+    color = RavenTheme.colors.bgSecondary,
+  ) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Text("Download the voices once", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = RavenTheme.colors.title)
+      Text(
+        "One ${formatBytes(model.installedSizeBytes)} download gives you all ${VoiceCatalog.voicesOf(model.id).size} Phonon voices. You can play every sample now.",
+        fontSize = 13.sp,
+        color = RavenTheme.colors.caption,
+      )
+      when (state) {
+        is ModelState.Downloading -> {
+          Progress(state.doneBytes, state.totalBytes, "Downloading")
+          TextButton(onClick = onCancel) { Text("Stop") }
+        }
+        ModelState.Verifying -> Progress(1, 1, "Checking files")
+        is ModelState.Paused -> {
+          Progress(state.doneBytes, state.totalBytes, "Paused")
+          androidx.compose.material3.Button(onClick = onInstall, modifier = Modifier.fillMaxWidth()) { Text("Resume download") }
+        }
+        is ModelState.Failed -> {
+          Text(state.message, fontSize = 13.sp, color = RavenTheme.colors.errorBase)
+          androidx.compose.material3.Button(onClick = onInstall, modifier = Modifier.fillMaxWidth()) { Text("Try again") }
+        }
+        else -> androidx.compose.material3.Button(onClick = onInstall, modifier = Modifier.fillMaxWidth()) {
+          Text("Download voices · ${formatBytes(model.installedSizeBytes)}")
         }
       }
     }
@@ -277,12 +309,8 @@ private fun ModelCard(
         }
       }
       Spacer(Modifier.height(8.dp))
-      Detail("Language", model.language)
-      Detail("Voices", "${VoiceCatalog.voicesOf(model.id).size}")
-      Detail("Download", formatBytes(model.downloadBytes))
-      Detail("On phone", formatBytes(model.installedSizeBytes))
+      Detail("Size", formatBytes(model.installedSizeBytes))
       Detail("Licence", model.licence)
-      Detail("Runs on", "${model.runtime} · offline")
       when (state) {
         is ModelState.Downloading -> Progress(state.doneBytes, state.totalBytes, "Downloading")
         ModelState.Verifying -> Progress(1, 1, "Checking files")
@@ -341,9 +369,7 @@ private fun PhoneVoicesCard(onOpenSettings: () -> Unit) {
 data class VoiceFilter(
   val gender: String? = null,
   val accent: String? = null,
-  val model: String? = null,
-  val downloadedOnly: Boolean = false,
-  val query: String = "",
+  val phone: Boolean = false,
 )
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -353,29 +379,16 @@ private fun VoiceFilters(
   onChange: (VoiceFilter) -> Unit,
 ) {
   Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    androidx.compose.material3.OutlinedTextField(
-      value = filter.query,
-      onValueChange = { onChange(filter.copy(query = it)) },
-      modifier = Modifier.fillMaxWidth(),
-      singleLine = true,
-      placeholder = { Text("Search voices") },
-      leadingIcon = { voice.features.ebook.MageIcon(UiR.drawable.ic_mage_search, null, size = 20.dp, tint = RavenTheme.colors.caption) },
-      shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-    )
-    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      ChipChoice("All", filter.gender == null) { onChange(filter.copy(gender = null)) }
-      ChipChoice("Female", filter.gender == "female") { onChange(filter.copy(gender = "female")) }
-      ChipChoice("Male", filter.gender == "male") { onChange(filter.copy(gender = "male")) }
-      ChipChoice("American", filter.accent == "American") { onChange(filter.copy(accent = if (filter.accent == "American") null else "American")) }
-      ChipChoice("British", filter.accent == "British") { onChange(filter.copy(accent = if (filter.accent == "British") null else "British")) }
+    // Two rows of three, stretched to the full width.
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      ChipChoice("All", filter == VoiceFilter(), Modifier.weight(1f)) { onChange(VoiceFilter()) }
+      ChipChoice("Male", filter.gender == "male", Modifier.weight(1f)) { onChange(filter.copy(gender = "male", phone = false)) }
+      ChipChoice("Female", filter.gender == "female", Modifier.weight(1f)) { onChange(filter.copy(gender = "female", phone = false)) }
     }
-    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      ChipChoice("Any model", filter.model == null) { onChange(filter.copy(model = null)) }
-      VoiceCatalog.models.forEach { model ->
-        ChipChoice(model.name.substringBefore(" ·").substringBefore(" ("), filter.model == model.id) { onChange(filter.copy(model = model.id)) }
-      }
-      ChipChoice("Phone", filter.model == VoiceCatalog.SYSTEM) { onChange(filter.copy(model = VoiceCatalog.SYSTEM)) }
-      ChipChoice("Downloaded", filter.downloadedOnly) { onChange(filter.copy(downloadedOnly = !filter.downloadedOnly)) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      ChipChoice("American", filter.accent == "American", Modifier.weight(1f)) { onChange(filter.copy(accent = if (filter.accent == "American") null else "American", phone = false)) }
+      ChipChoice("British", filter.accent == "British", Modifier.weight(1f)) { onChange(filter.copy(accent = if (filter.accent == "British") null else "British", phone = false)) }
+      ChipChoice("Phone", filter.phone, Modifier.weight(1f)) { onChange(VoiceFilter(phone = !filter.phone)) }
     }
   }
 }
@@ -384,15 +397,21 @@ private fun VoiceFilters(
 private fun ChipChoice(
   label: String,
   selected: Boolean,
+  modifier: Modifier = Modifier,
   onClick: () -> Unit,
 ) {
-  FilterChip(selected = selected, onClick = onClick, label = { Text(label, fontSize = 13.sp) })
+  FilterChip(
+    selected = selected,
+    onClick = onClick,
+    modifier = modifier,
+    label = { Text(label, Modifier.fillMaxWidth(), fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center) },
+  )
 }
 
-private fun avatarColor(modelId: String): androidx.compose.ui.graphics.Color = when (modelId) {
-  VoiceCatalog.KOKORO -> androidx.compose.ui.graphics.Color(0xFFD546A4)
-  VoiceCatalog.PHONON -> androidx.compose.ui.graphics.Color(0xFF168CC3)
-  VoiceCatalog.PIPER_LESSAC_HIGH -> androidx.compose.ui.graphics.Color(0xFFF5A019)
+/** Female voices are pink and male voices blue, so the two groups read apart at a glance. */
+private fun avatarColor(gender: String?): androidx.compose.ui.graphics.Color = when (gender?.lowercase()) {
+  "female" -> androidx.compose.ui.graphics.Color(0xFFD546A4)
+  "male" -> androidx.compose.ui.graphics.Color(0xFF168CC3)
   else -> androidx.compose.ui.graphics.Color(0xFF5E6B7A)
 }
 
@@ -406,7 +425,7 @@ private fun VoiceAvatar(
     Modifier
       .size(size)
       .clip(androidx.compose.foundation.shape.CircleShape)
-      .background(avatarColor(modelId)),
+      .background(avatarColor(VoiceCatalog.voices.firstOrNull { it.modelId == modelId && it.name == name }?.gender)),
     contentAlignment = Alignment.Center,
   ) {
     Text(name.take(1).uppercase(), color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.SemiBold)
@@ -454,7 +473,7 @@ private fun SavedSlots(
   voices: List<SavedVoice>,
   playing: String?,
   loading: String?,
-  installed: (SavedVoice) -> Boolean,
+  canPlay: (SavedVoice) -> Boolean,
   onPlay: (SavedVoice) -> Unit,
   onRemove: (SavedVoice) -> Unit,
 ) {
@@ -488,7 +507,7 @@ private fun SavedSlots(
         TextButton(onClick = {
           onPlay(voice)
           selected = null
-        }, enabled = installed(voice)) { Text("Play sample") }
+        }, enabled = canPlay(voice)) { Text("Play sample") }
       },
       dismissButton = {
         TextButton(onClick = {

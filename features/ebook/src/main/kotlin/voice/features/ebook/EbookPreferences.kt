@@ -46,7 +46,23 @@ class EbookPreferences(context: Context) {
 
   fun addImportedFolder(uri: String) {
     preferences.edit().putStringSet(KEY_FOLDERS, importedFolders + uri).apply()
+    _folders.value = importedFolders
   }
+
+  /** True once Raven has asked to run without battery limits while making audiobooks. */
+  var askedBatteryExemption: Boolean
+    get() = preferences.getBoolean("asked_battery_exemption", false)
+    set(value) = preferences.edit().putBoolean("asked_battery_exemption", value).apply()
+
+  fun removeImportedFolder(uri: String) {
+    preferences.edit().putStringSet(KEY_FOLDERS, importedFolders - uri).apply()
+    _folders.value = importedFolders
+  }
+
+  private val _folders = kotlinx.coroutines.flow.MutableStateFlow(importedFolders)
+
+  /** Folders searched for e-books, as a flow for the Book folders page. */
+  val importedFolderFlow: kotlinx.coroutines.flow.StateFlow<Set<String>> get() = _folders
 
   fun setSort(sort: EbookSort) {
     preferences.edit().putString(KEY_SORT, sort.name).apply()
@@ -63,13 +79,8 @@ class EbookPreferences(context: Context) {
     _conversionConsent.value = true
   }
 
-  /** The library the Library tab and app start open, from the listener's setting. */
-  fun homeLibrary(): String = when (_libraryMode.value) {
-    LibraryMode.AudiobooksFirst -> Libraries.AUDIOBOOK
-    LibraryMode.Together -> TOGETHER
-    LibraryMode.EbooksFirst -> Libraries.EBOOK
-    LibraryMode.RememberLast -> _lastLibrary.value
-  }
+  /** The tab the app opens on: the one the listener used last, Audio or E-books. */
+  fun homeLibrary(): String = if (_lastLibrary.value == Libraries.EBOOK) Libraries.EBOOK else Libraries.AUDIOBOOK
 
   fun setFormatEnabled(
     format: DocumentFormat,

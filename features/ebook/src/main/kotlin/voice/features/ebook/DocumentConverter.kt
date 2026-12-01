@@ -14,6 +14,7 @@ data class DocumentManifest(
   val author: String?,
   val chapters: List<ManifestChapter>,
   val coverFile: String?,
+  val description: String? = null,
 )
 
 @Serializable
@@ -135,7 +136,7 @@ internal object DocumentConverter {
         ManifestChapter(title, file.relativeTo(root).path)
       }
       val cover = opf.coverHref?.let { File(opfDir, it) }?.takeIf { it.exists() }?.relativeTo(root)?.path
-      return DocumentManifest(opf.title, opf.author, chapters, cover)
+      return DocumentManifest(opf.title, opf.author, chapters, cover, opf.description)
     }
 
     private data class Opf(
@@ -144,6 +145,7 @@ internal object DocumentConverter {
       val spine: List<String>,
       val coverHref: String?,
       val tocHref: String?,
+      val description: String?,
     )
 
     private fun parseOpf(xml: String): Opf {
@@ -153,6 +155,7 @@ internal object DocumentConverter {
       }
       var title: String? = null
       var author: String? = null
+      var description: String? = null
       var coverId: String? = null
       var tocId: String? = null
       val manifest = mutableMapOf<String, Pair<String, String?>>()
@@ -164,6 +167,10 @@ internal object DocumentConverter {
         when (parser.name.substringAfter(':')) {
           "title" -> if (title == null) title = parser.nextText().trim()
           "creator" -> if (author == null) author = parser.nextText().trim()
+          // Publishers often write the blurb as escaped HTML; the tags are removed.
+          "description" -> if (description == null) {
+            description = parser.nextText().replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim().ifBlank { null }
+          }
           "meta" -> if (parser.getAttributeValue(null, "name") == "cover") coverId = parser.getAttributeValue(null, "content")
           "item" -> {
             val id = parser.getAttributeValue(null, "id") ?: continue
@@ -183,6 +190,7 @@ internal object DocumentConverter {
         spine = spineIds.mapNotNull { manifest[it]?.first },
         coverHref = coverHref ?: coverId?.let { manifest[it]?.first },
         tocHref = tocId?.let { manifest[it]?.first } ?: navHref,
+        description = description,
       )
     }
 

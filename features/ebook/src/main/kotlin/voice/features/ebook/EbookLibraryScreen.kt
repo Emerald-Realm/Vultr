@@ -1,5 +1,6 @@
 package voice.features.ebook
 
+import voice.core.ui.pressClickable
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -42,6 +43,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -79,18 +81,6 @@ internal fun ReadingProgress?.category(): ReadingCategory = when {
   else -> ReadingCategory.InProgress
 }
 
-private enum class ImportDestination(val label: String) {
-  Ebook("E-book Library"),
-  Audiobook("Audiobook Library"),
-  Both("Both libraries"),
-}
-
-private sealed interface PickedSource {
-  data class Files(val uris: List<Uri>) : PickedSource
-
-  data class Folder(val uri: Uri) : PickedSource
-}
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun EbookLibraryScreen() {
@@ -101,126 +91,14 @@ fun EbookLibraryScreen() {
   val progress by remember { repository.progress() }.collectAsState()
   val conversions by remember { graph.audiobookConverter.allConversions() }.collectAsState(initial = emptyList())
   val prefs by remember { graph.ebookInterfacePreferences.data }.collectAsState(initial = InterfacePreferences())
-  val enabledFormats by graph.ebookPreferences.enabledFormats.collectAsState()
-  var choosingLibrary by remember { mutableStateOf(false) }
-  var picked by remember { mutableStateOf<PickedSource?>(null) }
-  var importing by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-  var message by remember { mutableStateOf<String?>(null) }
   var actionsFor by remember { mutableStateOf<SourceDocument?>(null) }
-  var convertFor by remember { mutableStateOf<SourceDocument?>(null) }
-  var addMenu by remember { mutableStateOf(false) }
+  // Saved by id so the sheet is still open after the listener visits Voices and comes back.
+  var convertForId by rememberSaveable { mutableStateOf<String?>(null) }
+  val convertFor = convertForId?.let { id -> documents.orEmpty().firstOrNull { it.id == id } }
   var sorting by remember { mutableStateOf(false) }
   val sort by graph.ebookPreferences.sort.collectAsState()
 
-  val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-    if (uris.isNotEmpty()) picked = PickedSource.Files(uris)
-  }
-  var folderImport by remember { mutableStateOf<Pair<List<Uri>, Boolean>?>(null) }
-  val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-    if (uri != null) folderImport = listOf(uri) to false
-  }
-  folderImport?.let { (uris, onlyNew) ->
-    FolderImportSheet(uris, onlyNew) { result ->
-      folderImport = null
-      if (result != null) message = result
-    }
-  }
-  val mimeTypes = (
-    enabledFormats.flatMap { it.mimeTypes } +
-      if (enabledFormats.any { it == DocumentFormat.MARKDOWN || it == DocumentFormat.TXT }) listOf("text/*") else emptyList()
-    ).distinct().toTypedArray()
-
-  if (choosingLibrary) LibraryChooserSheet(Libraries.EBOOK) { choosingLibrary = false }
-
-  fun runImport(
-    source: PickedSource,
-    destination: ImportDestination,
-  ) {
-    scope.launch {
-      val toEbook = destination != ImportDestination.Audiobook
-      val results = when (source) {
-        is PickedSource.Files -> source.uris.mapIndexed { index, uri ->
-          importing = index to source.uris.size
-          repository.import(uri, addToEbookLibrary = toEbook)
-        }
-        is PickedSource.Folder -> repository.importFolder(source.uri, toEbook) { done, total -> importing = done to total }
-      }
-      importing = null
-      val added = results.filterIsInstance<ImportResult.Imported>()
-      val rejected = results.filterIsInstance<ImportResult.Rejected>()
-      message = when {
-        results.isEmpty() -> "No books found."
-        rejected.isEmpty() -> null
-        added.isEmpty() -> rejected.first().reason
-        else -> "${added.size} added · ${rejected.size} skipped"
-      }
-      if (destination != ImportDestination.Ebook && added.size == 1) convertFor = added.single().document
-    }
-  }
-
-  picked?.let { source ->
-    AlertDialog(
-      onDismissRequest = { picked = null },
-      title = { Text("Add to") },
-      text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          ImportDestination.entries.forEach { destination ->
-            Surface(
-              onClick = {
-                picked = null
-                runImport(source, destination)
-              },
-              shape = RoundedCornerShape(12.dp),
-              border = BorderStroke(1.dp, RavenTheme.colors.borderMild),
-              color = RavenTheme.colors.bgMain,
-            ) {
-              Text(destination.label, Modifier.fillMaxWidth().padding(14.dp), color = RavenTheme.colors.title)
-            }
-          }
-        }
-      },
-      confirmButton = {},
-      dismissButton = { TextButton(onClick = { picked = null }) { Text("Cancel") } },
-    )
-  }
-
-  message?.let {
-    AlertDialog(
-      onDismissRequest = { message = null },
-      text = { Text(it) },
-      confirmButton = { TextButton(onClick = { message = null }) { Text("OK") } },
-    )
-  }
-
-  if (addMenu) {
-    ModalBottomSheet(
-      onDismissRequest = { addMenu = false },
-      containerColor = RavenTheme.colors.bgMain,
-    contentColor = RavenTheme.colors.title,
-      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
-      Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
-        Text("Import", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
-        SheetAction(UiR.drawable.ic_mage_file_plus, "Books") {
-          addMenu = false
-          if (mimeTypes.isEmpty()) message = "All book types are off in Settings." else filePicker.launch(mimeTypes)
-        }
-        SheetAction(UiR.drawable.ic_mage_folder_plus, "A folder of books") {
-          addMenu = false
-          folderPicker.launch(null)
-        }
-        val folders = graph.ebookPreferences.importedFolders
-        if (folders.isNotEmpty()) {
-          SheetAction(UiR.drawable.ic_mage_refresh, "Check folders for new books") {
-            addMenu = false
-            folderImport = folders.map { Uri.parse(it) } to true
-          }
-        }
-      }
-    }
-  }
-
-  convertFor?.let { document -> ConvertToAudiobookSheet(document, onDismiss = { convertFor = null }) }
+  convertFor?.let { document -> ConvertToAudiobookSheet(document, onDismiss = { convertForId = null }) }
 
   if (sorting) {
     ModalBottomSheet(
@@ -252,14 +130,14 @@ fun EbookLibraryScreen() {
   }
 
   actionsFor?.let { document ->
-    val audiobook = conversions.firstOrNull { it.documentId == document.id && it.status == "done" }
+    val audiobook = remember(document, conversions) { graph.audiobookConverter.audiobookId(document) }
     val read = progress.firstOrNull { it.documentId == document.id }?.progress ?: 0f
     voice.core.ui.BookActionsSheet(
       title = document.title,
       actions = listOfNotNull(
         voice.core.ui.BookActions.read(started = read > 0f) { graph.ebookNavigator.goTo(Destination.EbookReader(document.id)) },
-        audiobook?.let { voice.core.ui.BookActions.listen { graph.ebookNavigator.goTo(Destination.BookDetails(BookId(it.audiobookFolderUri))) } },
-        voice.core.ui.BookActions.makeAudio(audiobook != null) { convertFor = document },
+        audiobook?.let { voice.core.ui.BookActions.listen { graph.ebookNavigator.goTo(Destination.BookDetails(it)) } },
+        voice.core.ui.BookActions.makeAudio(audiobook != null) { convertForId = document.id },
         voice.core.ui.BookActions.markNotStarted { scope.launch { repository.markProgress(document, finished = false) } },
         voice.core.ui.BookActions.markCompleted { scope.launch { repository.markProgress(document, finished = true) } },
         voice.core.ui.BookActions.edit { graph.ebookNavigator.goTo(Destination.EbookEdit(document.id)) },
@@ -271,29 +149,16 @@ fun EbookLibraryScreen() {
 
   RavenScreen {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-      Row(
-        Modifier.weight(1f).clickable(onClickLabel = "Choose library") { choosingLibrary = true },
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text("E-book Library", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.width(4.dp))
-        MageIcon(UiR.drawable.ic_mage_chevron_down, null, size = 20.dp)
-      }
-      IconButton(onClick = { sorting = true }, modifier = Modifier.size(40.dp)) {
+      Text("E-books", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
+      IconButton(onClick = { sorting = true }) {
         voice.core.ui.DesignIcon("library_fluent_arrow_sort24_regular", "Sort", Modifier.size(24.dp), RavenTheme.colors.title)
       }
+      IconAction(UiR.drawable.ic_mage_search, "Search") { graph.ebookNavigator.goTo(Destination.LibrarySearch) }
       IconAction(UiR.drawable.ic_mage_sound_waves, "Audiobook making") { graph.ebookNavigator.goTo(Destination.Conversions) }
-      IconAction(UiR.drawable.ic_mage_plus, "Import books") { addMenu = true }
-      // Without the bottom dock (minimal interface), Settings must still be one tap away.
+      // Without the bottom dock (minimal interface), Settings must still be reachable.
       if (prefs.mode != voice.core.data.InterfaceMode.DEFAULT) {
         IconAction(UiR.drawable.ic_mage_settings, "Settings") { graph.ebookNavigator.goTo(Destination.Settings) }
       }
-    }
-    importing?.let { (done, total) ->
-      LinearProgressIndicator(
-        progress = { if (total > 0) done.toFloat() / total else 0f },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-      )
     }
     val list = documents ?: return@RavenScreen
     val progressById = progress.associateBy { it.documentId }
@@ -353,22 +218,28 @@ private fun EbookShelf(
     else -> 2
   }
   val shelf = layout == LibraryLayout.WOOD_SHELF || layout == LibraryLayout.ADAPTIVE_SHELF
+  val wooden = layout == LibraryLayout.WOOD_SHELF
   LazyColumn(
     Modifier.fillMaxSize(),
     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 140.dp),
-    verticalArrangement = Arrangement.spacedBy(if (shelf) 8.dp else 16.dp),
+    verticalArrangement = Arrangement.spacedBy(if (wooden) 0.dp else if (shelf) 8.dp else 16.dp),
   ) {
+    // The wood shelf matches the audiobook library: a top board, wood behind every row, and a
+    // ledge under it, with no gaps between rows.
+    if (wooden) item(key = "top-board") { voice.core.ui.WoodPanel(Modifier.fillMaxWidth().height(18.dp), ledge = true, top = true) }
     books.chunked(columns).forEach { row ->
       item(key = row.first().id) {
         Column {
+          Box {
+          if (wooden) voice.core.ui.WoodPanel(Modifier.matchParentSize())
           Row(
-            Modifier.fillMaxWidth().padding(horizontal = if (shelf) 6.dp else 0.dp),
+            Modifier.fillMaxWidth().padding(horizontal = if (wooden) 12.dp else if (shelf) 6.dp else 0.dp).padding(top = if (wooden) 16.dp else 0.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = if (shelf) Alignment.Bottom else Alignment.Top,
           ) {
             row.forEach { document ->
               Box(Modifier.weight(1f)) {
-                val hasAudio = conversions.any { it.documentId == document.id && it.status == "done" }
+                val hasAudio = remember(document, conversions) { rootGraphAs<EbookGraph>().audiobookConverter.audiobookId(document) != null }
                 if (columns == 1) {
                   BookRow(document, progressById[document.id], hasAudio, onOpen, onMore)
                 } else {
@@ -378,7 +249,8 @@ private fun EbookShelf(
             }
             repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
           }
-          if (layout == LibraryLayout.WOOD_SHELF) {
+          }
+          if (wooden) {
             voice.core.ui.WoodPanel(Modifier.fillMaxWidth().height(18.dp), ledge = true)
           } else if (shelf) {
             Box(
@@ -418,26 +290,6 @@ private fun CategoryChip(
 }
 
 @Composable
-private fun SheetAction(
-  icon: Int,
-  label: String,
-  onClick: () -> Unit,
-) {
-  Row(
-    Modifier
-      .fillMaxWidth()
-      .clip(RoundedCornerShape(12.dp))
-      .clickable(onClick = onClick)
-      .padding(horizontal = 12.dp, vertical = 14.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    MageIcon(icon, null, size = 22.dp)
-    Spacer(Modifier.width(16.dp))
-    Text(label, fontSize = 15.sp, color = RavenTheme.colors.title)
-  }
-}
-
-@Composable
 private fun AudioBadge(modifier: Modifier) {
   Box(
     modifier
@@ -460,10 +312,11 @@ private fun BookTile(
   onOpen: (SourceDocument) -> Unit,
   onMore: (SourceDocument) -> Unit,
 ) {
-  Column(Modifier.combinedClickable(onClick = { onOpen(document) }, onLongClick = { onMore(document) })) {
+  Column(Modifier.pressClickable(onClick = { onOpen(document) }, onLongClick = { onMore(document) })) {
     Box {
       EbookCover(document, Modifier.fillMaxWidth())
       if (hasAudio) AudioBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
+      MakingProgressPie(document.id, Modifier.align(Alignment.Center), size = 44.dp)
     }
     if (progress != null && progress.progress in 0.01f..0.98f) {
       LinearProgressIndicator(
@@ -496,11 +349,12 @@ private fun BookRow(
   onMore: (SourceDocument) -> Unit,
 ) {
   Row(
-    Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(document) }, onLongClick = { onMore(document) }),
+    Modifier.fillMaxWidth().pressClickable(onClick = { onOpen(document) }, onLongClick = { onMore(document) }),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Box(Modifier.width(64.dp)) {
+    Box(Modifier.width(64.dp), contentAlignment = Alignment.Center) {
       EbookCover(document, Modifier.fillMaxWidth())
+      MakingProgressPie(document.id, size = 32.dp)
     }
     Spacer(Modifier.width(14.dp))
     Column(Modifier.weight(1f)) {

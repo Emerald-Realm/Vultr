@@ -85,23 +85,12 @@ private fun MyLibraryHeader(
       .padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    var choosingLibrary by remember { mutableStateOf(false) }
-    if (choosingLibrary) {
-      voice.features.ebook.LibraryChooserSheet(voice.core.data.ebook.Libraries.AUDIOBOOK) { choosingLibrary = false }
-    }
-    Row(
-      modifier = Modifier.clickable(onClickLabel = "Choose library") { choosingLibrary = true },
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Text(
-      text = "Audiobook Library",
+    Text(
+      text = "Audiobooks",
       fontSize = 24.sp,
       fontWeight = FontWeight.Medium,
       letterSpacing = (-0.12).sp,
-      )
-      Spacer(Modifier.width(4.dp))
-      Icon(painter = painterResource(UiR.drawable.ic_mage_chevron_down), contentDescription = null, modifier = Modifier.size(20.dp))
-    }
+    )
     Spacer(Modifier.weight(1F))
     IconButton(onClick = onSearchClick) {
       Icon(painter = painterResource(UiR.drawable.ic_mage_search), contentDescription = null)

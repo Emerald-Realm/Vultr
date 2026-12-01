@@ -4,14 +4,6 @@ import android.content.Context
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import com.google.mediapipe.tasks.audio.texttospeech.SynthesisOptions
-import com.google.mediapipe.tasks.audio.texttospeech.TextToSpeechOptions
-import com.google.mediapipe.tasks.core.BaseOptions
-import com.google.mediapipe.tasks.core.Delegate
-import com.k2fsa.sherpa.onnx.OfflineTts
-import com.k2fsa.sherpa.onnx.OfflineTtsConfig
-import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
-import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import dev.zacsweers.metro.Inject
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +13,6 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.coroutines.resume
-import com.google.mediapipe.tasks.audio.texttospeech.TextToSpeech as KokoroTts
 
 /** Turns text into mono float PCM in [-1, 1]. Open one per job, use it from one thread, close it. */
 interface Synthesizer : AutoCloseable {
@@ -31,6 +22,15 @@ interface Synthesizer : AutoCloseable {
   val maxChunkLength: Int
 
   suspend fun speak(text: String): FloatArray
+
+  /** How many pieces of text the engine can read at once, each on its own lane. */
+  val lanes: Int get() = 1
+
+  /** Like [speak], on one of the [lanes]. Different lanes may run at the same time. */
+  suspend fun speakOn(
+    lane: Int,
+    text: String,
+  ): FloatArray = speak(text)
 
   /** Switches voice without reloading the model, where the engine allows it. */
   fun useVoice(voiceId: String): Boolean = false
@@ -44,6 +44,8 @@ class SynthesizerFactory(
   private val installer: ModelInstaller,
 ) {
 
+  fun isInstalled(voice: SavedVoice): Boolean = installer.isInstalled(voice.modelId)
+
   suspend fun open(voice: SavedVoice): Synthesizer = withContext(Dispatchers.IO) {
     if (!installer.isInstalled(voice.modelId)) {
       throw VoiceUnavailableException("Download ${VoiceCatalog.model(voice.modelId)?.name ?: "this model"} to use ${voice.name}.")
@@ -51,70 +53,11 @@ class SynthesizerFactory(
     val dir = installer.modelDir(voice.modelId)
     when (voice.modelId) {
       VoiceCatalog.SYSTEM -> SystemSynthesizer.open(context, voice.voiceId)
-      VoiceCatalog.KOKORO -> KokoroSynthesizer(context, File(dir, "kokoro_int8_fp16.litertlm"), voice.voiceId)
-      VoiceCatalog.PIPER_LESSAC_HIGH -> PiperSynthesizer(dir)
       VoiceCatalog.PHONON -> PhononSynthesizer.open(dir, voice.voiceId)
+      in PIPER_MODEL_IDS -> PiperSynthesizer.open(context, dir, PIPER_MODELS.first { it.model.id == voice.modelId }, voice.voiceId)
       else -> throw VoiceUnavailableException("Raven does not know this voice.")
     }
   }
-}
-
-private class KokoroSynthesizer(
-  context: Context,
-  model: File,
-  private var voiceId: String,
-) : Synthesizer {
-
-  override fun useVoice(voiceId: String): Boolean {
-    this.voiceId = voiceId
-    return true
-  }
-
-  private val engine: KokoroTts = KokoroTts.create(
-    TextToSpeechOptions(
-      baseOptions = BaseOptions.builder().setModelAssetPath(model.absolutePath).setDelegate(Delegate.CPU).build(),
-      defaultVoiceId = voiceId,
-      speakingRate = 1f,
-      targetBucket = 64,
-      cacheDirectory = context.cacheDir.absolutePath,
-    ),
-  )
-  override val sampleRate: Int = 24_000
-  override val maxChunkLength: Int = 400
-
-  override suspend fun speak(text: String): FloatArray {
-    val result = engine.synthesize(text, SynthesisOptions(voiceId = voiceId))
-    check(result.sampleRateHz == sampleRate) { "Kokoro returned ${result.sampleRateHz} Hz audio." }
-    return result.samples
-  }
-
-  override fun close() = engine.close()
-}
-
-private class PiperSynthesizer(dir: File) : Synthesizer {
-
-  private val tts = OfflineTts(
-    config = OfflineTtsConfig(
-      model = OfflineTtsModelConfig(
-        vits = OfflineTtsVitsModelConfig(
-          model = File(dir, "en_US-lessac-high.onnx").absolutePath,
-          tokens = File(dir, "tokens.txt").absolutePath,
-          dataDir = File(dir, "espeak-ng-data").absolutePath,
-        ),
-        numThreads = 2,
-      ),
-    ),
-  )
-  override val sampleRate: Int = tts.sampleRate()
-  override val maxChunkLength: Int = 600
-
-  override suspend fun speak(text: String): FloatArray {
-    val samples = tts.generate(text, 0, 1f).samples
-    check(samples.isNotEmpty()) { "Piper could not turn this text into speech." }
-    return samples
-  }
-
-  override fun close() = tts.release()
 }
 
 private class PhononSynthesizer private constructor(private val tts: PhononTTS) : Synthesizer {
@@ -146,7 +89,7 @@ private class PhononSynthesizer private constructor(private val tts: PhononTTS) 
       voiceId: String,
     ): PhononSynthesizer {
       val tts = try {
-        android.system.Os.setenv("RAYON_NUM_THREADS", "2", true)
+        android.system.Os.setenv("RAYON_NUM_THREADS", PhononThreads.count(dir).toString(), true)
         PhononTTS(dir.absolutePath, "en")
       } catch (e: LinkageError) {
         // The library is missing from this build, or failed to load on this phone.
@@ -223,8 +166,13 @@ internal class SystemSynthesizer private constructor(
       return SystemSynthesizer(context, created)
     }
 
-    /** Offline voices of the phone's default engine, read fresh each time. */
-    suspend fun offlineVoices(context: Context): List<SavedVoice> {
+    // Starting the phone's engine takes a moment, so the list is read once per app session.
+    @Volatile private var offlineCache: List<SavedVoice>? = null
+
+    /** Offline English voices of the phone's default engine. Raven's voices are English only too. */
+    suspend fun offlineVoices(context: Context): List<SavedVoice> = offlineCache ?: readOfflineVoices(context).also { offlineCache = it }
+
+    private suspend fun readOfflineVoices(context: Context): List<SavedVoice> {
       var engine: TextToSpeech? = null
       val ready = suspendCancellableCoroutine { continuation ->
         engine = TextToSpeech(context) { status -> continuation.resume(status == TextToSpeech.SUCCESS) }
@@ -234,6 +182,7 @@ internal class SystemSynthesizer private constructor(
         if (!ready) return emptyList()
         return created.voices.orEmpty()
           .filter { !it.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty() }
+          .filter { it.locale.language == "en" }
           .sortedBy { it.locale.displayName }
           .map { voice ->
             SavedVoice(
@@ -297,4 +246,26 @@ internal fun concat(pieces: List<FloatArray>): FloatArray {
     offset += piece.size
   }
   return result
+}
+
+
+/**
+ * Threads for Phonon's math pool. Phonon also starts two threads of its own for each piece of
+ * text, and those do most of the work. Pool threads spin while they wait, so extra ones take
+ * time from Phonon's own threads. Chapter 2 of a test book (23.4 min of audio) on a 4-core
+ * emulator took 238 s with 1 thread, 199 s with 2 and 328 s with 4.
+ */
+internal object PhononThreads {
+  private const val BEST = 2
+
+  @Volatile private var chosen: Int? = null
+
+  // A file named phonon_threads next to the models overrides the choice, for speed tests.
+  fun count(modelDir: File): Int = chosen ?: (
+    runCatching { File(modelDir.parentFile, "phonon_threads").readText().trim().toInt() }.getOrNull()?.coerceIn(1, 8)
+      ?: BEST
+    ).also {
+    chosen = it
+    voice.features.ebook.Timing.mark("phonon.threads $it of ${Runtime.getRuntime().availableProcessors()} cores")
+  }
 }

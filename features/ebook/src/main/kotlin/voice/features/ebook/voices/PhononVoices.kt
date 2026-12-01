@@ -63,3 +63,18 @@ private fun phonon(
   sizeBytes: Long,
   sha256: String?,
 ) = PhononVoiceRecord(id, name, accent, gender, description, samplePath, sizeBytes, sha256)
+
+/** Character voices get a plain name in Raven. The voice file and its id stay the same. */
+private val SHOWN_AS = mapOf(
+  "Fennick the Young Elf" to "Fennick",
+  "The Thing Under the Stairs" to "Adam",
+)
+
+/**
+ * The Phonon voices Raven shows and downloads. The full list above stays as the source record,
+ * but offering all of them made choosing hard. Character voices have no gender upstream.
+ */
+internal val RAVEN_PHONON_VOICES: List<PhononVoiceRecord> = listOf("Zoey", "Everly", "Elodie-Rose", "Maeve", "Pippa", "Easton", "Alfie", "Teddy", "The Thing Under the Stairs", "Fennick the Young Elf")
+  .map { name -> PHONON_ENGLISH_VOICES.first { it.name == name } }
+  .map { voice -> SHOWN_AS[voice.name]?.let { voice.copy(name = it, gender = "male") } ?: voice }
+

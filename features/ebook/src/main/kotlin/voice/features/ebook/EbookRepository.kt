@@ -68,6 +68,7 @@ class EbookRepository(
     uri: Uri,
     addToEbookLibrary: Boolean,
   ): ImportResult = withContext(Dispatchers.IO) {
+    Timing.mark("import.start")
     try {
       try {
         context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -97,6 +98,7 @@ class EbookRepository(
       var author: String? = null
       var chapterCount = 0
       var cover: File? = null
+      var description: String? = null
       if (format == DocumentFormat.PDF) {
         context.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
           PdfRenderer(descriptor).use { renderer ->
@@ -110,6 +112,7 @@ class EbookRepository(
         title = manifest.title?.takeIf { it.isNotBlank() } ?: fallbackTitle
         author = manifest.author
         chapterCount = manifest.chapters.size
+        description = manifest.description
         cover = manifest.coverFile?.let { File(workDir(id), it) }?.takeIf { it.exists() }
       }
       val bounds = cover?.let { file ->
@@ -127,9 +130,11 @@ class EbookRepository(
         chapterCount = chapterCount,
         sizeBytes = size,
         addedAt = System.currentTimeMillis(),
+        description = description,
       )
       dao.putDocument(document)
       if (addToEbookLibrary) dao.putMembership(LibraryMembership(id, Libraries.EBOOK, System.currentTimeMillis()))
+      Timing.mark("import.done format=${document.format} chapters=${document.chapterCount}")
       ImportResult.Imported(document, alreadyPresent = false)
     } catch (e: Exception) {
       Logger.w(e, "Import failed for $uri")

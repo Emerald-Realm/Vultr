@@ -86,7 +86,7 @@ internal fun DefaultDock(
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             DockAction(
-                "Import",
+                "Book folders",
                 selected == Destination.FolderPicker,
                 "library_mage_file_records_fill",
                 UiR.drawable.ic_mage_file_records,
@@ -99,23 +99,29 @@ internal fun DefaultDock(
                 border = BorderStroke(.5.dp, RavenTheme.colors.borderMild),
             ) {
                 Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    val lastLibrary by model.ebookPreferences.lastLibrary.collectAsState()
-                    val libraryMode by model.ebookPreferences.libraryMode.collectAsState()
-                    val homeLibrary = remember(lastLibrary, libraryMode) { model.ebookPreferences.homeLibrary() }
-                    val libraryDestination = when (homeLibrary) {
-                        voice.core.data.ebook.Libraries.EBOOK -> Destination.EbookLibrary
-                        voice.features.ebook.TOGETHER -> Destination.CombinedLibrary
-                        else -> Destination.BookOverview
+                    // Audiobooks and e-books each have a tab. The app reopens on the last one used.
+                    DockTab(
+                        "Audio",
+                        Destination.BookOverview,
+                        selected,
+                        UiR.drawable.ic_mage_heaphone,
+                        "library_mage_heaphone_fill",
+                        Modifier.weight(1f),
+                    ) {
+                        model.ebookPreferences.setLastLibrary(voice.core.data.ebook.Libraries.AUDIOBOOK)
+                        navigate(it)
                     }
                     DockTab(
-                        "Library",
-                        libraryDestination,
-                        if (selected == Destination.BookOverview || selected == Destination.EbookLibrary || selected == Destination.CombinedLibrary) libraryDestination else selected,
+                        "E-books",
+                        Destination.EbookLibrary,
+                        selected,
                         UiR.drawable.ic_mage_book_text,
                         "library_mage_book_text_fill",
                         Modifier.weight(1f),
-                        navigate,
-                    )
+                    ) {
+                        model.ebookPreferences.setLastLibrary(voice.core.data.ebook.Libraries.EBOOK)
+                        navigate(it)
+                    }
                     DockTab(
                         "Profile",
                         Destination.Profile,
@@ -125,18 +131,10 @@ internal fun DefaultDock(
                         Modifier.weight(1f),
                         navigate,
                     )
-                    DockTab(
-                        "Settings",
-                        Destination.Settings,
-                        selected,
-                        UiR.drawable.ic_mage_settings,
-                        "library_mage_settings_fill",
-                        Modifier.weight(1f),
-                        navigate,
-                    )
                 }
             }
-            DockAction("Search", selected == Destination.LibrarySearch, "library_mage_search", UiR.drawable.ic_mage_search) { navigate(Destination.LibrarySearch) }
+            // Search moved to the library headers; Settings takes the round button, as before.
+            DockAction("Settings", selected == Destination.Settings, "library_mage_settings_fill", UiR.drawable.ic_mage_settings) { navigate(Destination.Settings) }
         }
     }
 }

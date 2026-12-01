@@ -16,8 +16,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
-import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import voice.core.logging.api.Logger
 import java.io.File
 import java.io.RandomAccessFile
@@ -50,10 +48,35 @@ class ModelInstaller(
 ) {
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-  private val client = OkHttpClient()
+  // Hugging Face's CDN can pause for several seconds mid-file on a slow network.
+  private val client = OkHttpClient.Builder()
+    .connectTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+    .readTimeout(45, java.util.concurrent.TimeUnit.SECONDS)
+    .build()
   private val jobs = mutableMapOf<String, Job>()
   private val _states = MutableStateFlow(VoiceCatalog.models.associate { it.id to initialState(it) })
   val states: StateFlow<Map<String, ModelState>> = _states.asStateFlow()
+
+  init {
+    scope.launch { tidyUp() }
+  }
+
+  /**
+   * Deletes models Raven no longer offers, such as the old Kokoro download. It also tops up
+   * an installed model whose voice list grew: only the missing voice files download.
+   */
+  private fun tidyUp() {
+    val offered = VoiceCatalog.models.map { it.id }.toSet()
+    File(context.filesDir, "tts-models").listFiles()?.filter { it.isDirectory && it.name !in offered }?.forEach { it.deleteRecursively() }
+    VoiceCatalog.models.forEach { model ->
+      val dir = modelDir(model.id)
+      if (File(dir, MARKER).exists() && model.files.any { !File(dir, it.path).exists() }) {
+        File(dir, MARKER).delete()
+        set(model.id, ModelState.Paused(downloadedBytes(model), model.downloadBytes))
+        install(model)
+      }
+    }
+  }
 
   fun modelDir(modelId: String): File = File(context.filesDir, "tts-models/$modelId")
 
@@ -84,12 +107,6 @@ class ModelInstaller(
             target.parentFile?.mkdirs()
             check(part.renameTo(target)) { "Could not store ${file.path}." }
           }
-          if (file.unpack && !File(dir, file.path + DONE).exists()) {
-            unpack(target, dir)
-            target.delete()
-            // Keep a zero-byte stand-in so a later install sees this file as done.
-            File(dir, file.path + DONE).writeText("")
-          }
         }
         File(dir, MARKER).writeText("1")
         set(model.id, ModelState.Installed)
@@ -98,7 +115,7 @@ class ModelInstaller(
         throw e
       } catch (e: Exception) {
         Logger.w(e, "Installing ${model.id} failed")
-        set(model.id, ModelState.Failed(e.message ?: "Download failed.", downloadedBytes(model)))
+        set(model.id, ModelState.Failed(friendlyError(e), downloadedBytes(model)))
       }
     }
   }
@@ -120,11 +137,20 @@ class ModelInstaller(
     part: File,
   ) {
     part.parentFile?.mkdirs()
+    // A file finished before an earlier attempt stopped needs no request; asking for the bytes
+    // after its end makes the server answer 416.
+    if (part.exists() && part.length() == file.sizeBytes) return
+    if (part.exists() && part.length() > file.sizeBytes) part.delete()
     val already = if (part.exists()) part.length() else 0L
     val request = Request.Builder().url(file.url).apply {
       if (already > 0) header("Range", "bytes=$already-")
     }.build()
     client.newCall(request).execute().use { response ->
+      if (response.code == 416) {
+        // The saved part no longer matches the server's file, so it starts over.
+        part.delete()
+        return download(model, file, part)
+      }
       check(response.isSuccessful) { "The server answered ${response.code} for ${file.path}." }
       // A server that ignores Range sends the whole file again.
       val resume = already > 0 && response.code == 206
@@ -173,29 +199,6 @@ class ModelInstaller(
     }
   }
 
-  private fun unpack(
-    archive: File,
-    dir: File,
-  ) {
-    val root = dir.canonicalFile
-    TarArchiveInputStream(BZip2CompressorInputStream(archive.inputStream().buffered())).use { tar ->
-      while (true) {
-        val entry = tar.nextEntry ?: break
-        // Drop the archive's top folder, and refuse paths that leave the model folder.
-        val relative = entry.name.substringAfter('/', "")
-        if (relative.isEmpty()) continue
-        val target = File(root, relative).canonicalFile
-        if (!target.path.startsWith(root.path + File.separator)) continue
-        if (entry.isDirectory) {
-          target.mkdirs()
-        } else {
-          target.parentFile?.mkdirs()
-          target.outputStream().use { tar.copyTo(it) }
-        }
-      }
-    }
-  }
-
   private fun downloadedBytes(model: TtsModel): Long {
     val dir = modelDir(model.id)
     return model.files.sumOf { file ->
@@ -225,5 +228,13 @@ class ModelInstaller(
     const val MARKER = ".installed"
     const val PART = ".part"
     const val DONE = ".done"
+  }
+
+  /** Network errors in words a listener understands; what is already saved is kept. */
+  private fun friendlyError(e: Exception): String = when (e) {
+    is java.net.SocketTimeoutException -> "The connection was too slow and timed out. Your progress is saved. Tap Try again."
+    is java.net.UnknownHostException, is java.net.ConnectException -> "No internet connection. Connect and tap Try again."
+    is java.io.IOException -> "The download was interrupted. Your progress is saved. Tap Try again."
+    else -> e.message ?: "The download failed. Tap Try again."
   }
 }

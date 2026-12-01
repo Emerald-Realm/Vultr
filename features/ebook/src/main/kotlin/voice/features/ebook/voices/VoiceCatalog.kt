@@ -6,7 +6,6 @@ package voice.features.ebook.voices
  * download; a voice is a profile inside a model. Voices of one model share its files.
  */
 enum class TtsEngine {
-  Kokoro,
   Phonon,
   Piper,
   System,
@@ -18,8 +17,6 @@ data class ModelFile(
   val path: String,
   val sizeBytes: Long,
   val sha256: String?,
-  /** A .tar.bz2 that is unpacked into the model folder after it is verified. */
-  val unpack: Boolean = false,
 )
 
 data class TtsModel(
@@ -43,40 +40,18 @@ data class CatalogVoice(
   val accent: String,
   val gender: String,
   val description: String,
-  /** A generic recording from the model's publisher, playable before the model is installed. */
-  val sampleUrl: String?,
 ) {
   val key: String get() = "$modelId/$voiceId"
 }
 
 object VoiceCatalog {
 
-  const val KOKORO = "kokoro-82m"
   const val PHONON = "phonon-31m-en"
-  const val PIPER_LESSAC_HIGH = "piper-en_US-lessac-high"
   const val SYSTEM = "android-system"
 
   private const val HF = "https://huggingface.co"
 
   val models: List<TtsModel> = listOf(
-    TtsModel(
-      id = KOKORO,
-      engine = TtsEngine.Kokoro,
-      name = "Kokoro 82M",
-      provider = "hexgrad · Google LiteRT community",
-      language = "English (US and UK)",
-      licence = "Apache 2.0",
-      files = listOf(
-        ModelFile(
-          url = "$HF/litert-community/Kokoro-82M/resolve/main/kokoro_int8_fp16.litertlm",
-          path = "kokoro_int8_fp16.litertlm",
-          sizeBytes = 294_783_298,
-          sha256 = "e7b931ee5d4b7104012a838c9eee240d19ea69cb3ca269041a3274f83dbb7fa1",
-        ),
-      ),
-      installedSizeBytes = 294_783_298,
-      runtime = "LiteRT through MediaPipe",
-    ),
     TtsModel(
       id = PHONON,
       engine = TtsEngine.Phonon,
@@ -99,7 +74,7 @@ object VoiceCatalog {
           256_136,
           "dc537478eaadc1a5257fcda2e3501ab81e14c111a5d95a5838f350db2afd0f1a",
         ),
-      ) + PHONON_ENGLISH_VOICES.map { voice ->
+      ) + RAVEN_PHONON_VOICES.map { voice ->
         ModelFile(
           "$HF/gradium/phonon-voices/resolve/main/voices/${voice.id}.safetensors",
           "voices/${voice.id}.safetensors",
@@ -107,37 +82,15 @@ object VoiceCatalog {
           voice.sha256,
         )
       },
-      installedSizeBytes = 64_512_352L + 277_967 + 4_634 + 256_136 + PHONON_ENGLISH_VOICES.sumOf { it.sizeBytes },
+      installedSizeBytes = 64_512_352L + 277_967 + 4_634 + 256_136 + RAVEN_PHONON_VOICES.sumOf { it.sizeBytes },
       runtime = "Phonon C library",
     ),
-    TtsModel(
-      id = PIPER_LESSAC_HIGH,
-      engine = TtsEngine.Piper,
-      name = "Piper · Lessac (high)",
-      provider = "Rhasspy Piper, packaged by sherpa-onnx",
-      language = "English (US)",
-      licence = "MIT voice · Apache 2.0 runtime · GPL-3.0 espeak-ng data",
-      files = listOf(
-        ModelFile(
-          url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-lessac-high.tar.bz2",
-          path = "package.tar.bz2",
-          sizeBytes = 115_545_841,
-          sha256 = "8619d204c7005866fe4f420181dfa79622af6a6222389f0b0818d2af31e0db0e",
-          unpack = true,
-        ),
-      ),
-      installedSizeBytes = 131_893_134,
-      runtime = "sherpa-onnx",
-    ),
-  )
+  ) + PIPER_MODELS.map { it.model }
 
-  val voices: List<CatalogVoice> = listOf(
-    kokoro("af_heart", "Heart", "American", "female", "$HF/hexgrad/Kokoro-82M/resolve/main/samples/af_heart_0.wav"),
-    kokoro("af_bella", "Bella", "American", "female", null),
-    kokoro("af_nicole", "Nicole", "American", "female", null),
-    kokoro("bf_emma", "Emma", "British", "female", null),
-    kokoro("am_michael", "Michael", "American", "male", null),
-  ) + PHONON_ENGLISH_VOICES.map { voice ->
+  /**
+   * Five female and five male voices, all from one model, so the listener downloads once.
+   */
+  val voices: List<CatalogVoice> = RAVEN_PHONON_VOICES.sortedBy { if (it.gender == "female") 0 else 1 }.map { voice ->
     CatalogVoice(
       modelId = PHONON,
       voiceId = voice.id,
@@ -145,27 +98,21 @@ object VoiceCatalog {
       accent = voice.accent,
       gender = voice.gender.orEmpty(),
       description = voice.description,
-      sampleUrl = "$HF/gradium/phonon-voices/resolve/main/${voice.samplePath}",
     )
-  } + CatalogVoice(
-    modelId = PIPER_LESSAC_HIGH,
-    voiceId = "0",
-    name = "Lessac",
-    accent = "American",
-    gender = "",
-    description = "",
-    sampleUrl = "$HF/rhasspy/piper-voices/resolve/main/en/en_US/lessac/high/samples/speaker_0.mp3",
-  )
+  } + PIPER_MODELS.flatMap { it.voices }
 
   fun model(id: String): TtsModel? = models.firstOrNull { it.id == id }
 
+  /**
+   * Typical speed of making audio, in characters of book text a second, measured on 2026-11-22
+   * (Android 15 arm64 emulator on an Apple Silicon Mac). Used until this phone's own speed is known.
+   */
+  fun typicalCharactersPerSecond(modelId: String): Double = when (modelId) {
+    PHONON -> 140.0
+    in PIPER_MODEL_IDS -> 450.0
+    else -> 15.0
+  }
+
   fun voicesOf(modelId: String): List<CatalogVoice> = voices.filter { it.modelId == modelId }
 
-  private fun kokoro(
-    id: String,
-    name: String,
-    accent: String,
-    gender: String,
-    sample: String?,
-  ) = CatalogVoice(KOKORO, id, name, accent, gender, "", sample)
 }

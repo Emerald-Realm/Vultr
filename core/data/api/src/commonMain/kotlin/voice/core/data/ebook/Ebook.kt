@@ -89,6 +89,9 @@ public interface EbookDao {
   @Query("SELECT * FROM source_documents WHERE id = :id")
   public suspend fun document(id: String): SourceDocument?
 
+  @Query("SELECT * FROM source_documents")
+  public suspend fun allDocuments(): List<SourceDocument>
+
   @Query("SELECT * FROM source_documents WHERE id = :id")
   public fun documentFlow(id: String): Flow<SourceDocument?>
 
@@ -139,4 +142,7 @@ public interface EbookDao {
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   public suspend fun putConversion(conversion: AudiobookConversion)
+
+  @Query("DELETE FROM audiobook_conversions WHERE documentId = :documentId")
+  public suspend fun deleteConversions(documentId: String)
 }

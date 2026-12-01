@@ -20,7 +20,7 @@ internal object ReaderHtml {
       else -> settings.theme
     }
     val css = css(settings, theme)
-    val script = script(settings.layout, startFraction)
+    val script = script(settings.layout, startFraction) + "\n" + HIGHLIGHT_SCRIPT
     val headClose = Regex("</head>", RegexOption.IGNORE_CASE)
     val bodyClose = Regex("</body>", RegexOption.IGNORE_CASE)
     var html = chapterHtml
@@ -64,6 +64,7 @@ internal object ReaderHtml {
       p { margin-top: 0 !important; margin-bottom: ${settings.paragraphSpacingEm}em !important; }
       img, svg, video { max-width: 100% !important; height: auto !important; }
       a { color: inherit !important; }
+      ::highlight(raven) { background-color: rgba(255, 193, 7, 0.38); }
     """.trimIndent()
   }
 
@@ -76,6 +77,10 @@ internal object ReaderHtml {
         var body = document.body;
         function pages() { return Math.max(1, Math.round(body.scrollWidth / window.innerWidth)); }
         function page() { return Math.round(body.scrollLeft / window.innerWidth); }
+        window.ravenReveal = function(rect) {
+          var p = Math.floor((rect.left + body.scrollLeft) / window.innerWidth);
+          if (p !== page()) go(p);
+        };
         function go(p) {
           body.scrollLeft = p * window.innerWidth;
           Raven.onPosition(pages() <= 1 ? 1 : p / (pages() - 1));
@@ -100,6 +105,9 @@ internal object ReaderHtml {
     """
       (function() {
         function max() { return Math.max(1, document.documentElement.scrollHeight - window.innerHeight); }
+        window.ravenReveal = function(rect) {
+          if (rect.top < 90 || rect.bottom > window.innerHeight - 110) window.scrollBy({ top: rect.top - window.innerHeight / 3, behavior: 'smooth' });
+        };
         window.addEventListener('load', function() { window.scrollTo(0, $startFraction * max()); });
         var sx = 0, sy = 0, st = 0;
         document.addEventListener('touchstart', function(e) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now(); }, {passive: true});
@@ -117,4 +125,54 @@ internal object ReaderHtml {
       })();
     """.trimIndent()
   }
+
+  /**
+   * Read-along. Marks the passage being spoken and keeps it in view. The spoken text comes from
+   * the same chapter, but every tag became a space (a drop cap "O" + "kay" reads "O kay"), so
+   * both sides are compared with all whitespace removed and quotes simplified. The search moves forward from the last match, so a repeated phrase
+   * marks the right place.
+   */
+  private val HIGHLIGHT_SCRIPT = """
+    (function() {
+      var flat = null, map = null, last = 0;
+      function simple(c) {
+        if (c === '\u2018' || c === '\u2019') return "'";
+        if (c === '\u201C' || c === '\u201D') return '"';
+        return c.toLowerCase();
+      }
+      function build() {
+        flat = ''; map = [];
+        var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), node;
+        while ((node = walker.nextNode())) {
+          var text = node.nodeValue;
+          for (var i = 0; i < text.length; i++) {
+            var c = text[i];
+            if (/\s/.test(c)) continue;
+            flat += simple(c); map.push([node, i]);
+          }
+        }
+      }
+      window.ravenHighlight = function(text) {
+        if (!window.CSS || !CSS.highlights) return false;
+        if (flat === null) build();
+        var want = '';
+        for (var i = 0; i < text.length; i++) want += simple(text[i]);
+        want = want.replace(/\s+/g, '');
+        if (!want) return false;
+        var probe = want.slice(0, 48);
+        var at = flat.indexOf(probe, last);
+        if (at < 0) at = flat.indexOf(probe);
+        if (at < 0) return false;
+        last = at;
+        var end = Math.min(map.length - 1, at + want.length - 1);
+        var range = document.createRange();
+        range.setStart(map[at][0], map[at][1]);
+        range.setEnd(map[end][0], map[end][1] + 1);
+        CSS.highlights.set('raven', new Highlight(range));
+        if (window.ravenReveal) window.ravenReveal(range.getBoundingClientRect());
+        return true;
+      };
+      window.ravenClearHighlight = function() { if (window.CSS && CSS.highlights) CSS.highlights.delete('raven'); };
+    })();
+  """.trimIndent()
 }

@@ -1,5 +1,6 @@
 package voice.features.bookOverview.views
 
+import voice.core.ui.pressClickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -50,27 +51,20 @@ internal fun DefaultLibraryHeader(
     badgeEarned: Boolean,
 ) {
     var sorting by remember { mutableStateOf(false) }
-    var choosingLibrary by remember { mutableStateOf(false) }
-    if (choosingLibrary) {
-        voice.features.ebook.LibraryChooserSheet(voice.core.data.ebook.Libraries.AUDIOBOOK) { choosingLibrary = false }
-    }
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            Modifier.weight(1f).clickable(onClickLabel = "Choose library") { choosingLibrary = true },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Audiobook Library", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.width(4.dp))
-            Icon(painterResource(UiR.drawable.ic_mage_chevron_down), null, Modifier.size(20.dp), tint = RavenTheme.colors.title)
-        }
+        Text("Audiobooks", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
+        val navigator = remember { voice.core.common.rootGraphAs<voice.features.ebook.EbookGraph>().ebookNavigator }
         IconButton(onClick = { sorting = true }, modifier = Modifier.size(40.dp)) {
             DesignIcon("library_fluent_arrow_sort24_regular", "Sort", Modifier.size(24.dp), RavenTheme.colors.title)
         }
-        Surface(onClick = onProfile, shape = RoundedCornerShape(20.dp), color = if (badgeEarned) voice.core.ui.badgeColor(badge) else RavenTheme.colors.support) {
-            Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Lvl $level", color = Color.White, fontSize = 12.sp)
-                voice.core.ui.BadgeImage(badge, Modifier.size(16.dp), earned = badgeEarned)
-            }
+        IconButton(onClick = { navigator.goTo(voice.navigation.Destination.LibrarySearch) }, modifier = Modifier.size(40.dp)) {
+            Icon(painterResource(UiR.drawable.ic_mage_search), "Search", Modifier.size(24.dp), tint = RavenTheme.colors.title)
+        }
+        IconButton(
+            onClick = onProfile,
+            modifier = Modifier.size(40.dp).semantics { contentDescription = "Profile, level $level" },
+        ) {
+            voice.core.ui.BadgeImage(badge, Modifier.size(28.dp), earned = badgeEarned)
         }
     }
     if (sorting) {
@@ -290,7 +284,7 @@ private fun DefaultBook(
     var coverAspect by remember(book.cover?.file) { mutableFloatStateOf(1f) }
     val card = layout == LibraryLayout.CARD
     val shape = RoundedCornerShape(if (card) 14.dp else 4.dp)
-    val click = Modifier.combinedClickable(onClick = { onBook(book.id) }, onLongClick = { onLongClick(book.id) })
+    val click = Modifier.pressClickable(onClick = { onBook(book.id) }, onLongClick = { onLongClick(book.id) })
     val title: @Composable () -> Unit = {
         Column(Modifier.padding(top = 8.dp)) {
             Text(

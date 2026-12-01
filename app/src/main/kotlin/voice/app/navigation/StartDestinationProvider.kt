@@ -47,7 +47,6 @@ class StartDestinationProvider(
     }
     return when (ebookPreferences.homeLibrary()) {
       voice.core.data.ebook.Libraries.EBOOK -> listOf(Destination.BookOverview, Destination.EbookLibrary)
-      voice.features.ebook.TOGETHER -> listOf(Destination.BookOverview, Destination.CombinedLibrary)
       else -> listOf(Destination.BookOverview)
     }
   }

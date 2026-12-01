@@ -1,4 +1,4 @@
-package voice.features.bookOverview.details
+package voice.features.ebook
 
 import dev.zacsweers.metro.Inject
 import kotlinx.coroutines.Dispatchers

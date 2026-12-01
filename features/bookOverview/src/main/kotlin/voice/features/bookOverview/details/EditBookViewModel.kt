@@ -1,5 +1,8 @@
 package voice.features.bookOverview.details
 
+import voice.features.ebook.DescriptionLookup
+import voice.features.ebook.DescriptionLookupResult
+import voice.features.ebook.DescriptionSuggestion
 import android.net.Uri
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf

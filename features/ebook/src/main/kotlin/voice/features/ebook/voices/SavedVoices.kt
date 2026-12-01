@@ -55,6 +55,8 @@ class SavedVoices(context: Context) {
   private fun read(): List<SavedVoice> = preferences.getString(KEY, null)
     ?.let { runCatching { Json.decodeFromString(serializer, it) }.getOrNull() }
     .orEmpty()
+    // Voices that left the catalog cannot be downloaded again, so they would never work.
+    .filter { it.modelId == VoiceCatalog.SYSTEM || VoiceCatalog.voices.any { voice -> voice.key == it.key } }
     .take(MAX_SAVED)
 
   companion object {
