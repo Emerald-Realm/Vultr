@@ -161,7 +161,6 @@ private fun Settings(
 
             SettingsSectionHeader("Reading", "library_mage_book_text_fill")
             SettingsSectionContent {
-                LibraryModeRow()
                 VoicesRow()
                 SettingsRow(
                     label = "Book import",
@@ -466,51 +465,6 @@ private fun Dialog(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun LibraryModeRow() {
-    val preferences = androidx.compose.runtime.remember { voice.core.common.rootGraphAs<voice.features.ebook.EbookGraph>().ebookPreferences }
-    val mode by preferences.libraryMode.collectAsState()
-    var choosing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    SettingsRow(
-        label = "Libraries",
-        value = mode.label,
-        trailing = SettingsRowTrailing.Forward,
-        onClick = { choosing = true },
-    )
-    if (choosing) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { choosing = false },
-            title = { Text("How should your libraries work?") },
-            text = {
-                Column {
-                    voice.features.ebook.LibraryMode.entries.forEach { option ->
-                        androidx.compose.foundation.layout.Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    preferences.setLibraryMode(option)
-                                    choosing = false
-                                }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            androidx.compose.material3.RadioButton(selected = option == mode, onClick = {
-                                preferences.setLibraryMode(option)
-                                choosing = false
-                            })
-                            Column {
-                                Text(option.label)
-                                Text(option.detail, fontSize = 12.sp, color = RavenTheme.colors.caption)
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { choosing = false }) { Text("Done") } },
-        )
     }
 }
 

@@ -1,7 +1,12 @@
 package voice.core.ui
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -51,7 +56,7 @@ object BookActions {
   fun remove(
     title: String,
     onClick: () -> Unit,
-  ) = BookAction(title, R.drawable.ic_mage_trash, destructive = true, onClick = onClick)
+  ) = BookAction(title, R.drawable.ic_mage_minus, destructive = true, onClick = onClick)
 }
 
 /** The long-press sheet for a book, the same in every library. */
@@ -88,10 +93,26 @@ fun BookActionsSheet(
             action.onClick()
           },
           headlineContent = { Text(action.title, color = tint) },
-          leadingContent = { Icon(painterResource(action.icon), action.title, tint = tint) },
+          leadingContent = { BookActionIcon(action.icon, action.title, action.destructive) },
         )
       }
       Spacer(Modifier.size(24.dp))
     }
+  }
+}
+
+/** A book action's icon. Destructive actions show a white mark on a red disc, visible in both themes. */
+@Composable
+fun BookActionIcon(
+  @DrawableRes icon: Int,
+  contentDescription: String,
+  destructive: Boolean,
+) {
+  if (destructive) {
+    Box(Modifier.size(24.dp).background(RavenTheme.colors.errorBase, CircleShape), contentAlignment = Alignment.Center) {
+      Icon(painterResource(icon), contentDescription, Modifier.size(16.dp), tint = Color.White)
+    }
+  } else {
+    Icon(painterResource(icon), contentDescription, tint = RavenTheme.colors.title)
   }
 }

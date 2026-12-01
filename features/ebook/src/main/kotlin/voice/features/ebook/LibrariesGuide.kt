@@ -57,14 +57,14 @@ fun LibrariesGuideContent(
         }
         GuideTitle("Listen and read")
         GuideText(
-          "Raven now has an E-book Library next to your audiobooks. Import EPUB, PDF, Word, text, and Markdown books, read them with your own font and spacing, or let a voice on your phone turn them into audiobooks.",
+          "Raven now has e-books next to your audiobooks. Import EPUB, PDF, Word, text, and Markdown books, read them with your own font and spacing, or let a voice on your phone turn them into audiobooks.",
         )
       }
       LibrariesGuidePage.SwitchLibraries -> {
         SwitchIllustration()
-        GuideTitle("Switch libraries")
-        GuideText("Tap the library name at the top to switch between audiobooks, e-books, or all books.")
-        GuideText("To choose which library opens first, or to keep both together, go to Settings › Libraries.")
+        GuideTitle("Two tabs")
+        GuideText("Audio holds your audiobooks. E-books holds the books you read, and the audio you make from them.")
+        GuideText("Switch with the tabs at the bottom. Raven opens on the one you used last.")
       }
     }
   }
@@ -103,46 +103,30 @@ private fun IllustrationCard(
   }
 }
 
-/** A small drawing of the "My Library" header and the chooser it opens. */
+/** A small drawing of the bottom tabs, with Audio chosen. */
 @Composable
 private fun SwitchIllustration() {
   Surface(
-    shape = RoundedCornerShape(16.dp),
+    shape = RoundedCornerShape(40.dp),
     color = RavenTheme.colors.bgSecondary,
     border = BorderStroke(1.dp, RavenTheme.colors.borderMild),
   ) {
-    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Audiobook Library", fontSize = 18.sp, fontWeight = FontWeight.Medium, color = RavenTheme.colors.title)
-        MageIcon(voice.core.ui.R.drawable.ic_mage_chevron_down, null, size = 18.dp)
-        Spacer(Modifier.width(8.dp))
-        Box(Modifier.size(10.dp).clip(CircleShape).background(RavenTheme.colors.primary))
-        Text("  tap here", fontSize = 12.sp, color = RavenTheme.colors.primary)
+    Row(Modifier.fillMaxWidth().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+      listOf(
+        voice.core.ui.R.drawable.ic_mage_heaphone to "Audio",
+        voice.core.ui.R.drawable.ic_mage_book_text to "E-books",
+        voice.core.ui.R.drawable.ic_mage_user_square to "Profile",
+        voice.core.ui.R.drawable.ic_mage_settings to "Settings",
+      ).forEachIndexed { index, (icon, label) ->
+        val active = index == 0
+        Column(
+          Modifier.weight(1f).clip(CircleShape).background(if (active) RavenTheme.colors.bgStyle else androidx.compose.ui.graphics.Color.Transparent).padding(vertical = 6.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          MageIcon(icon, null, size = 22.dp, tint = if (active) RavenTheme.colors.primary else RavenTheme.colors.title)
+          Text(label, fontSize = 11.sp, color = if (active) RavenTheme.colors.primary else RavenTheme.colors.caption)
+        }
       }
-      ChoiceRow("Audiobook Library", selected = true)
-      ChoiceRow("E-book Library", selected = false)
-    }
-  }
-}
-
-@Composable
-private fun ChoiceRow(
-  label: String,
-  selected: Boolean,
-) {
-  Surface(
-    shape = RoundedCornerShape(10.dp),
-    color = if (selected) RavenTheme.colors.bgStyle else RavenTheme.colors.bgMain,
-    border = BorderStroke(1.dp, if (selected) RavenTheme.colors.primary else RavenTheme.colors.borderMild),
-  ) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-      Text(label, Modifier.weight(1f), fontSize = 14.sp, color = RavenTheme.colors.title)
-      Box(
-        Modifier
-          .size(14.dp)
-          .clip(CircleShape)
-          .background(if (selected) RavenTheme.colors.primary else RavenTheme.colors.borderAvg),
-      )
     }
   }
 }

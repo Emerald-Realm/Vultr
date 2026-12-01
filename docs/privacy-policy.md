@@ -35,7 +35,7 @@ The audio files Raven creates are stored in the app's private storage and appear
 
 ## Voice downloads
 
-Raven can make audiobooks with voice models that you download inside the app (Kokoro, Phonon and Piper). The download happens only when you tap it. Raven then requests the model files from **Hugging Face** (huggingface.co) or **GitHub** (github.com), and those services receive your device's IP address and basic request information under their own privacy policies. No account, book text or personal data is sent. When you play a voice sample before downloading, Raven streams that sample from Hugging Face in the same way.
+Raven makes audiobooks with one voice model, Phonon, which you download inside the app. The download happens only when you tap it. Raven then requests the model files from **Hugging Face** (huggingface.co), and that service receives your device's IP address and basic request information under its own privacy policy. No account, book text or personal data is sent. Voice samples ship inside the app, so playing a sample needs no connection.
 
 After a model is downloaded, every audiobook is made on your device, without an internet connection.
 

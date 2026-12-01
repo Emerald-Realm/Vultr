@@ -10,7 +10,10 @@ import voice.features.bookOverview.di.BookOverviewScope
 
 @SingleIn(BookOverviewScope::class)
 @ContributesIntoSet(BookOverviewScope::class)
-class EditBookCategoryViewModel(private val repo: BookRepository) : BottomSheetItemViewModel {
+class EditBookCategoryViewModel(
+  private val repo: BookRepository,
+  private val libraryRemoval: voice.core.scanner.LibraryRemoval,
+) : BottomSheetItemViewModel {
 
   override suspend fun items(bookId: BookId): List<BottomSheetItem> {
     if (repo.get(bookId) == null) return emptyList()
@@ -18,6 +21,7 @@ class EditBookCategoryViewModel(private val repo: BookRepository) : BottomSheetI
     return listOf(
       BottomSheetItem.BookCategoryMarkAsNotStarted,
       BottomSheetItem.BookCategoryMarkAsCompleted,
+      BottomSheetItem.RemoveFromLibrary,
     )
   }
 
@@ -25,6 +29,10 @@ class EditBookCategoryViewModel(private val repo: BookRepository) : BottomSheetI
     bookId: BookId,
     item: BottomSheetItem,
   ) {
+    if (item == BottomSheetItem.RemoveFromLibrary) {
+      libraryRemoval.remove(bookId)
+      return
+    }
     val book = repo.get(bookId) ?: return
 
     val (currentChapter, positionInChapter) = when (item) {
