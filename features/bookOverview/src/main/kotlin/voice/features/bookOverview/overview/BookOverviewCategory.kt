@@ -3,7 +3,7 @@ package voice.features.bookOverview.overview
 import androidx.annotation.StringRes
 import voice.core.data.Book
 import voice.core.data.BookComparator
-import java.util.concurrent.TimeUnit.SECONDS
+import voice.core.data.isFinished
 import voice.core.strings.R as StringsR
 
 enum class BookOverviewCategory(
@@ -29,7 +29,7 @@ val Book.category: BookOverviewCategory
     return if (position == 0L) {
       BookOverviewCategory.NOT_STARTED
     } else {
-      if (position >= duration - SECONDS.toMillis(5)) {
+      if (isFinished) {
         BookOverviewCategory.FINISHED
       } else {
         BookOverviewCategory.CURRENT

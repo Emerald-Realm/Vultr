@@ -12,6 +12,7 @@ import voice.core.ui.R as UiR
 @Composable
 internal fun SelectFolderAppBar(onBack: () -> Unit) {
   TopAppBar(
+    colors = voice.core.ui.ravenTopAppBarColors(),
     title = { },
     navigationIcon = {
       IconButton(onClick = onBack) {

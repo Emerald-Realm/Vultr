@@ -9,24 +9,25 @@ import voice.core.initializer.AppInitializer
 
 @HasMemberInjections
 open class App : Application() {
+    @Inject
+    lateinit var appInitializers: Set<AppInitializer>
 
-  @Inject
-  lateinit var appInitializers: Set<AppInitializer>
+    override fun onCreate() {
+        super.onCreate()
 
-  override fun onCreate() {
-    super.onCreate()
+        voice.core.data.store
+            .initializeInterfaceMode(this)
 
-    rootGraph = createGraph()
-      .also { graph ->
-        graph.inject(this)
-      }
+        rootGraph =
+            createGraph()
+                .also { graph ->
+                    graph.inject(this)
+                }
 
-    appInitializers.forEach {
-      it.onAppStart()
+        appInitializers.forEach {
+            it.onAppStart()
+        }
     }
-  }
 
-  open fun createGraph(): AppGraph {
-    return createGraphFactory<ProductionAppGraph.Factory>().create(this)
-  }
+    open fun createGraph(): AppGraph = createGraphFactory<ProductionAppGraph.Factory>().create(this)
 }

@@ -65,3 +65,22 @@ google-services.json
 *.hprof
 
 *.log
+features/ebook/libs/*.aar
+features/ebook/src/main/jniLibs/
+
+# Personal prompt timeline and history notes
+*prompt*timeline*
+*prompt*history*
+*Prompt*Timeline*
+*Prompt*History*
+PROMPTS.md
+prompts/
+
+# Apple
+apple/.build/
+apple/.swiftpm/
+apple/build/
+apple/*.xcodeproj/
+DerivedData/
+xcuserdata/
+*.xcuserstate

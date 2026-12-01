@@ -7,6 +7,7 @@ plugins {
 dependencies {
   implementation(projects.core.common)
   implementation(projects.navigation)
+  implementation(projects.features.ebook)
   implementation(projects.core.strings)
   implementation(projects.core.featureflag)
   implementation(projects.core.playback)
@@ -19,4 +20,5 @@ dependencies {
 
   testImplementation(libs.molecule)
   testImplementation(libs.turbine)
+  testImplementation(libs.junit)
 }

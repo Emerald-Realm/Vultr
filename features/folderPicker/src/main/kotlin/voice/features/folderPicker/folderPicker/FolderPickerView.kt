@@ -1,6 +1,8 @@
 package voice.features.folderPicker.folderPicker
 
 import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -13,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -75,6 +78,7 @@ fun FolderOverview() {
       viewModel.removeFolder(it)
     },
     onCloseClick = viewModel::onCloseClick,
+    onCheckClick = { viewModel.checkForNewBooks(viewState.items) },
   )
 }
 
@@ -84,12 +88,14 @@ private fun FolderOverviewView(
   onAddClick: () -> Unit,
   onDeleteClick: (FolderPickerViewState.Item) -> Unit,
   onCloseClick: () -> Unit,
+  onCheckClick: () -> Unit = {},
 ) {
   val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
   Scaffold(
     modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
     topBar = {
       MediumTopAppBar(
+        colors = voice.core.ui.ravenTopAppBarColors(),
         scrollBehavior = scrollBehavior,
         title = {
           Text(text = stringResource(StringsR.string.audiobook_folders_title))
@@ -105,16 +111,29 @@ private fun FolderOverviewView(
       )
     },
     bottomBar = {
-      Button(
-        onClick = onAddClick,
-        modifier = Modifier
+      Row(
+        Modifier
           .fillMaxWidth()
           .navigationBarsPadding()
-          .padding(horizontal = 20.dp, vertical = 12.dp)
-          .height(48.dp),
-        shape = RoundedCornerShape(12.dp),
+          .padding(horizontal = 20.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        Text(text = stringResource(id = StringsR.string.add))
+        if (viewState.items.isNotEmpty()) {
+          OutlinedButton(
+            onClick = onCheckClick,
+            modifier = Modifier.weight(1f).height(48.dp),
+            shape = RoundedCornerShape(12.dp),
+          ) {
+            Text(text = "Check for new books", color = RavenTheme.colors.title)
+          }
+        }
+        Button(
+          onClick = onAddClick,
+          modifier = Modifier.weight(1f).height(48.dp),
+          shape = RoundedCornerShape(12.dp),
+        ) {
+          Text(text = stringResource(id = StringsR.string.add))
+        }
       }
     },
   ) { contentPadding ->
@@ -123,7 +142,22 @@ private fun FolderOverviewView(
       items(viewState.items) { item ->
         ListItem(
           leadingContent = {
-            FolderTypeIcon(folderType = item.folderType)
+            val type = item.folderType
+            if (type != null) {
+              FolderTypeIcon(folderType = type)
+            } else {
+              Icon(painter = painterResource(UiR.drawable.ic_mage_book_text), contentDescription = "E-books")
+            }
+          },
+          supportingContent = {
+            Text(
+              when {
+                item.folderType == null -> "E-books"
+                item.hasEbooks -> "Audiobooks and e-books"
+                else -> "Audiobooks"
+              },
+              color = RavenTheme.colors.caption,
+            )
           },
           trailingContent = {
             IconButton(
@@ -174,6 +208,6 @@ fun FolderOverviewPreview() {
     ),
     onAddClick = { },
     onDeleteClick = {},
-  ) {
-  }
+    onCloseClick = {},
+  )
 }

@@ -4,6 +4,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -35,7 +36,7 @@ public class BookRepositoryImpl(
   }
 
   override fun flow(): Flow<List<Book>> {
-    return contentRepo.flow()
+    return combine(contentRepo.flow(), chapterRepo.marksVersion) { contents, _ -> contents }
       .map { contents ->
         contents.filter { it.isActive }
           .mapNotNull { content ->
@@ -51,7 +52,7 @@ public class BookRepositoryImpl(
   }
 
   override fun flow(id: BookId): Flow<Book?> {
-    return contentRepo.flow(id)
+    return combine(contentRepo.flow(id), chapterRepo.marksVersion) { content, _ -> content }
       .map { it?.book() }
   }
 

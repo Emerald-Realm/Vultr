@@ -14,7 +14,10 @@ dependencies {
   implementation(projects.core.data.api)
   implementation(projects.core.scanner)
   implementation(projects.core.featureflag)
+  implementation(projects.features.ebook)
 
+  implementation(libs.okhttp)
+  implementation(libs.serialization.json)
   implementation(libs.lifecycle)
   implementation(libs.documentFile)
 

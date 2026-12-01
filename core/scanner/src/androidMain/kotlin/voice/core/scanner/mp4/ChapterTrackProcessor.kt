@@ -8,102 +8,103 @@ import dev.zacsweers.metro.Inject
 import voice.core.data.MarkData
 import voice.core.logging.api.Logger
 
+/**
+ * Reads a QuickTime chapter text track. Each text sample is one chapter. A chunk can hold
+ * many samples (FFmpeg writes all chapters into a single chunk), so offsets and start times
+ * are resolved per sample.
+ */
 @Inject
 internal class ChapterTrackProcessor {
 
   operator fun invoke(
     uri: Uri,
     dataSource: DataSource,
-    trackId: Int,
     output: Mp4ChpaterExtractorOutput,
   ): List<MarkData> {
-    val chunkOffsets = output.chunkOffsets.getOrNull(trackId - 1)
-    if (chunkOffsets == null) {
-      Logger.w("No chunk offsets found for track ID $trackId")
+    val trackId = output.chapterTrackId ?: return emptyList()
+    val track = output.track(trackId)
+    if (track == null) {
+      Logger.w("Chapter track $trackId not found")
       return emptyList()
     }
-    val timeScale = output.timeScales.getOrNull(trackId - 1)
-    if (timeScale == null) {
-      Logger.w("No time scale found for track ID $trackId")
-      return emptyList()
-    }
-    val durations = output.durations.getOrNull(trackId - 1)
-    if (durations == null) {
-      Logger.w("No durations found for track ID $trackId")
-      return emptyList()
-    }
-    val stscEntries = output.stscEntries.getOrNull(trackId - 1)
-    if (stscEntries == null) {
-      Logger.w("No stsc entries found for track ID $trackId")
+    val chunkOffsets = track.chunkOffsets
+    val timeScale = track.timeScale?.takeIf { it > 0 }
+    val durations = track.durations
+    val stscEntries = track.stscEntries
+    val sampleSizes = track.sampleSizes
+    if (chunkOffsets == null || timeScale == null || durations == null || stscEntries == null || sampleSizes == null) {
+      Logger.w("Incomplete sample tables for chapter track $trackId")
       return emptyList()
     }
 
-    val numberOfChaptersToProcess = chunkOffsets.size
-
-    val names = chunkOffsets.map { offset ->
-      dataSource.close()
-      dataSource.open(
-        DataSpec.Builder()
-          .setUri(uri)
-          .setPosition(offset)
-          .build(),
-      )
-      val buffer = ParsableByteArray()
-      buffer.reset(2)
-      dataSource.read(buffer.data, 0, 2)
-      val textLength = buffer.readShort().toInt()
-      buffer.reset(textLength)
-      dataSource.read(buffer.data, 0, textLength)
-      buffer.readString(textLength)
-    }
-
-    if (names.size != numberOfChaptersToProcess) {
-      Logger.w("Mismatch in names size and chunk offsets size for track ID $trackId")
-      return emptyList()
-    }
-
+    val sampleOffsets = sampleOffsets(chunkOffsets, stscEntries, sampleSizes)
+    val count = minOf(sampleOffsets.size, durations.size)
     var position = 0L
-    var sampleIndex = 0
-
-    return (0 until numberOfChaptersToProcess)
-      .map { chunkIndex ->
-        val chapterName = names[chunkIndex]
-
-        val samplesInThisChunk = getSamplesPerChunk(chunkIndex, stscEntries)
-
-        var chunkDuration = 0L
-
-        repeat(samplesInThisChunk) {
-          if (sampleIndex < durations.size) {
-            chunkDuration += durations[sampleIndex]
-            sampleIndex++
-          } else {
-            Logger.w("Not enough sample durations for chunk ${chunkIndex + 1}")
-          }
-        }
-
-        MarkData(
-          startMs = position * 1000 / timeScale,
-          name = chapterName,
-        ).also {
-          position += chunkDuration
-        }
+    return List(count) { index ->
+      val title = readTitle(uri, dataSource, sampleOffsets[index], sampleSizes[index])
+      MarkData(startMs = position * 1000 / timeScale, name = title).also {
+        position += durations[index]
       }
-      .sorted()
+    }.sorted()
   }
 
-  private fun getSamplesPerChunk(
+  private fun sampleOffsets(
+    chunkOffsets: List<Long>,
+    stscEntries: List<StscEntry>,
+    sampleSizes: SampleSizes,
+  ): List<Long> {
+    val offsets = ArrayList<Long>(sampleSizes.count)
+    chunkOffsets.forEachIndexed { chunkIndex, chunkOffset ->
+      var offset = chunkOffset
+      repeat(samplesPerChunk(chunkIndex, stscEntries)) {
+        if (offsets.size >= sampleSizes.count) return offsets
+        offsets += offset
+        offset += sampleSizes[offsets.size - 1]
+      }
+    }
+    return offsets
+  }
+
+  private fun readTitle(
+    uri: Uri,
+    dataSource: DataSource,
+    offset: Long,
+    sampleSize: Long,
+  ): String {
+    dataSource.close()
+    dataSource.open(DataSpec.Builder().setUri(uri).setPosition(offset).build())
+    val buffer = ParsableByteArray(2)
+    readFully(dataSource, buffer.data, 2)
+    val textLength = buffer.readUnsignedShort().coerceAtMost((sampleSize - 2).coerceAtLeast(0).toInt())
+    if (textLength == 0) return ""
+    buffer.reset(textLength)
+    readFully(dataSource, buffer.data, textLength)
+    val data = buffer.data
+    return if (textLength >= 2 && data[0] == 0xFE.toByte() && data[1] == 0xFF.toByte()) {
+      String(data, 2, textLength - 2, Charsets.UTF_16BE)
+    } else {
+      String(data, 0, textLength, Charsets.UTF_8)
+    }
+  }
+
+  private fun readFully(
+    dataSource: DataSource,
+    target: ByteArray,
+    length: Int,
+  ) {
+    var read = 0
+    while (read < length) {
+      val result = dataSource.read(target, read, length - read)
+      if (result < 0) break
+      read += result
+    }
+  }
+
+  private fun samplesPerChunk(
     chunkIndex: Int,
     stscEntries: List<StscEntry>,
   ): Int {
-    stscEntries.forEachIndexed { index, entry ->
-      val nextEntry = stscEntries.getOrNull(index + 1)
-      if (chunkIndex + 1 >= entry.firstChunk) {
-        if (nextEntry == null || chunkIndex + 1 < nextEntry.firstChunk) {
-          return entry.samplesPerChunk
-        }
-      }
-    }
-    return 1
+    val chunkNumber = chunkIndex + 1L
+    return stscEntries.lastOrNull { it.firstChunk <= chunkNumber }?.samplesPerChunk ?: 1
   }
 }

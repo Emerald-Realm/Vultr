@@ -21,6 +21,7 @@ class StartDestinationProvider(
   @CurrentBookStore
   private val currentBookStore: DataStore<BookId?>,
   private val playerController: PlayerController,
+  private val ebookPreferences: voice.features.ebook.EbookPreferences,
 ) {
 
   operator fun invoke(intent: Intent): List<Destination.Compose> {
@@ -44,7 +45,10 @@ class StartDestinationProvider(
         return listOf(Destination.BookOverview, Destination.Playback(bookId))
       }
     }
-    return listOf(Destination.BookOverview)
+    return when (ebookPreferences.homeLibrary()) {
+      voice.core.data.ebook.Libraries.EBOOK -> listOf(Destination.BookOverview, Destination.EbookLibrary)
+      else -> listOf(Destination.BookOverview)
+    }
   }
 
   private suspend fun showOnboarding(): Boolean {

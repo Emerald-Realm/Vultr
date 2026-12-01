@@ -8,6 +8,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 
 private fun hostGroteskFont(weight: FontWeight): Font {
   return Font(
@@ -27,20 +28,20 @@ val HostGrotesk: FontFamily = FontFamily(
 
 val VoiceTypography: Typography = Typography().run {
   copy(
-    displayLarge = displayLarge.copy(fontFamily = HostGrotesk),
-    displayMedium = displayMedium.copy(fontFamily = HostGrotesk),
-    displaySmall = displaySmall.copy(fontFamily = HostGrotesk),
-    headlineLarge = headlineLarge.copy(fontFamily = HostGrotesk),
-    headlineMedium = headlineMedium.copy(fontFamily = HostGrotesk),
-    headlineSmall = headlineSmall.copy(fontFamily = HostGrotesk),
-    titleLarge = titleLarge.copy(fontFamily = HostGrotesk),
-    titleMedium = titleMedium.copy(fontFamily = HostGrotesk),
-    titleSmall = titleSmall.copy(fontFamily = HostGrotesk),
-    bodyLarge = bodyLarge.copy(fontFamily = HostGrotesk),
-    bodyMedium = bodyMedium.copy(fontFamily = HostGrotesk),
-    bodySmall = bodySmall.copy(fontFamily = HostGrotesk),
-    labelLarge = labelLarge.copy(fontFamily = HostGrotesk),
-    labelMedium = labelMedium.copy(fontFamily = HostGrotesk),
-    labelSmall = labelSmall.copy(fontFamily = HostGrotesk),
+    displayLarge = displayLarge.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
+    displayMedium = displayMedium.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
+    displaySmall = displaySmall.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
+    headlineLarge = headlineLarge.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
+    headlineMedium = headlineMedium.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
+    headlineSmall = headlineSmall.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
+    titleLarge = titleLarge.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
+    titleMedium = titleMedium.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
+    titleSmall = titleSmall.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
+    bodyLarge = bodyLarge.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
+    bodyMedium = bodyMedium.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
+    bodySmall = bodySmall.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
+    labelLarge = labelLarge.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
+    labelMedium = labelMedium.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
+    labelSmall = labelSmall.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
   )
 }

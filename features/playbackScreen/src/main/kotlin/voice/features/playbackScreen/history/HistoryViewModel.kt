@@ -45,7 +45,6 @@ class HistoryViewModel(
       val book = bookRepository.get(bookId)
       val chapters = book?.chapters.orEmpty()
       val chaptersById = chapters.associateBy { it.id }
-      val bookDurationMs = chapters.sumOf { it.duration }
       val zone = ZoneId.systemDefault()
       val days = listeningSessionRepo.forBook(bookId)
         .sortedByDescending { it.createdAt }
@@ -55,10 +54,10 @@ class HistoryViewModel(
           val totalMinutes = totalListenedMs / 60_000L
           val hours = totalMinutes / 60L
           val minutes = totalMinutes % 60L
-          val summary = if (hours > 0) {
-            "$hours hours listened"
-          } else {
-            "$minutes minutes listened"
+          val summary = when {
+            hours > 0 -> "$hours ${if (hours == 1L) "hour" else "hours"} listened"
+            minutes > 0 -> "$minutes ${if (minutes == 1L) "minute" else "minutes"} listened"
+            else -> "Under a minute listened"
           }
           HistoryDayViewState(
             date = date,
@@ -70,17 +69,17 @@ class HistoryViewModel(
               } else {
                 formatTime(session.positionInChapter)
               }
-              // Global book position: durations of all earlier chapters + position within this chapter.
-              // Mirrors Book.position so it matches the player.
-              val globalPositionMs = chapters
-                .takeWhile { it.id != session.chapterId }
-                .sumOf { it.duration } + session.positionInChapter
+              // Where in the book, as a chapter number, is easier to use than a total time.
+              val chapterNumber = chapters.indexOfFirst { it.id == session.chapterId } + 1
+              val placement = if (chapterNumber > 0) "Ch $chapterNumber of ${chapters.size}" else null
+              val time = java.time.Instant.ofEpochMilli(session.createdAt.toEpochMilliseconds()).atZone(zone)
               HistoryEntryViewState(
                 id = session.id,
                 action = runCatching { ListeningHistoryAction.valueOf(session.action) }.getOrNull(),
-                chapterName = info?.name,
+                chapterName = listOfNotNull(placement, info?.name).joinToString(" · ").ifBlank { null },
                 positionText = positionText,
-                globalPositionText = formatTime(globalPositionMs, bookDurationMs),
+                // For example "Mon 23 Nov, 05:10".
+                globalPositionText = time.format(TIMESTAMP),
               )
             },
           )
@@ -137,3 +136,5 @@ data class HistoryEntryViewState(
   val positionText: String,
   val globalPositionText: String,
 )
+
+private val TIMESTAMP: java.time.format.DateTimeFormatter = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", java.util.Locale.getDefault())
