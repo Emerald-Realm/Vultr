@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import voice.core.data.Bookmark
 import voice.core.data.ChapterId
+import kotlin.jvm.JvmSuppressWildcards
 
 @Dao
 public interface BookmarkDao {

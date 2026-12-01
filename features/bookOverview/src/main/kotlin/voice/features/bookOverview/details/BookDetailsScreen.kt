@@ -76,15 +76,56 @@ fun BookDetailsScreen(bookId: voice.core.data.BookId) {
     rootGraphAs<BookDetailsGraph>().bookDetailsViewModelFactory.create(bookId)
   }
   val viewState = viewModel.viewState() ?: return
-  BookDetailsScreen(
-    viewState = viewState,
-    onBackClick = viewModel::onBackClick,
-    onPlayClick = viewModel::onPlayClick,
-    onChapterClick = viewModel::onChapterClick,
-    onMiniPlayerClick = viewModel::onMiniPlayerClick,
-    onMiniPlayerPlayClick = viewModel::onMiniPlayerPlayClick,
-    onEditClick = viewModel::onEditClick,
-  )
+  // An audiobook made from an e-book offers the same actions as the e-book: read it, or add audio.
+  val ebooks = remember { rootGraphAs<voice.features.ebook.EbookGraph>() }
+  val linked by androidx.compose.runtime.produceState<voice.core.data.ebook.SourceDocument?>(null, bookId) {
+    value = ebooks.audiobookConverter.documentForAudiobook(bookId)
+  }
+  var addingAudio by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+  val actions: (@Composable () -> Unit)? = linked?.let {
+    {
+      LinkedEbookButtons(
+        onRead = { ebooks.ebookNavigator.goTo(voice.navigation.Destination.EbookReader(it.id)) },
+        onAddAudio = { addingAudio = true },
+      )
+    }
+  }
+  androidx.compose.runtime.CompositionLocalProvider(LocalLinkedEbookActions provides actions) {
+    BookDetailsScreen(
+      viewState = viewState,
+      onBackClick = viewModel::onBackClick,
+      onPlayClick = viewModel::onPlayClick,
+      onChapterClick = viewModel::onChapterClick,
+      onMiniPlayerClick = viewModel::onMiniPlayerClick,
+      onMiniPlayerPlayClick = viewModel::onMiniPlayerPlayClick,
+      onEditClick = viewModel::onEditClick,
+    )
+  }
+  val document = linked
+  if (addingAudio && document != null) {
+    voice.features.ebook.ConvertToAudiobookSheet(document, onDismiss = { addingAudio = false })
+  }
+}
+
+private val LocalLinkedEbookActions = androidx.compose.runtime.staticCompositionLocalOf<(@Composable () -> Unit)?> { null }
+
+@Composable
+private fun LinkedEbookButtons(
+  onRead: () -> Unit,
+  onAddAudio: () -> Unit,
+) {
+  Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    androidx.compose.material3.OutlinedButton(
+      onClick = onRead,
+      modifier = Modifier.weight(1f).height(48.dp),
+      shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+    ) { Text("Read", color = MaterialTheme.colorScheme.onSurface) }
+    androidx.compose.material3.OutlinedButton(
+      onClick = onAddAudio,
+      modifier = Modifier.weight(1f).height(48.dp),
+      shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+    ) { Text("Add audio", color = MaterialTheme.colorScheme.onSurface) }
+  }
 }
 
 @Composable
@@ -256,17 +297,23 @@ private fun LazyListScope.bookDetailsMetadataItems(
     )
   }
   item {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      LinearProgressIndicator(
-        progress = { viewState.progress },
-        modifier = Modifier.weight(1F),
-        drawStopIndicator = {},
-      )
-      Text(
-        text = viewState.remainingTime,
-        modifier = Modifier.padding(start = 12.dp),
-        style = MaterialTheme.typography.labelMedium,
-      )
+    Column {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        LinearProgressIndicator(
+          progress = { viewState.progress },
+          modifier = Modifier.weight(1F),
+          drawStopIndicator = {},
+        )
+        Text(
+          text = viewState.remainingTime,
+          modifier = Modifier.padding(start = 12.dp),
+          style = MaterialTheme.typography.labelMedium,
+        )
+      }
+      LocalLinkedEbookActions.current?.let { actions ->
+        androidx.compose.foundation.layout.Spacer(Modifier.height(20.dp))
+        actions()
+      }
     }
   }
   if (viewState.description.isNotBlank()) {
@@ -371,7 +418,7 @@ private fun StatsRow(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     StatItem(painter = painterResource(UiR.drawable.ic_mage_clock), text = viewState.durationText)
-    StatItem(painter = painterResource(UiR.drawable.ic_mage_book), text = "${viewState.chapterCount} chapters")
+    StatItem(painter = painterResource(UiR.drawable.ic_mage_book), text = "${viewState.chapterCount} ${if (viewState.chapterCount == 1) "chapter" else "chapters"}")
     viewState.year?.let { year ->
       StatItem(painter = painterResource(UiR.drawable.ic_mage_calendar), text = year.toString())
     }

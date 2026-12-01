@@ -15,8 +15,7 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
  * Convention plugin for Kotlin Multiplatform library modules.
  *
  * Shared code lives in `commonMain` and must not reference platform APIs. Android-specific
- * code lives in `androidMain`. An `iosMain` target can be added later without restructuring
- * the shared source set.
+ * code lives in `androidMain`. Apple code lives in `appleMain` (macOS first, then iOS and iPadOS).
  */
 class KmpLibraryPlugin : Plugin<Project> {
 
@@ -60,6 +59,10 @@ class KmpLibraryPlugin : Plugin<Project> {
         minSdk = libs.findVersion("sdk-min").get().requiredVersion.toInt()
         withHostTest {}
       }
+      // Apple targets compile lazily, so Android-only builds never invoke Kotlin/Native.
+      macosArm64()
+      iosArm64()
+      iosSimulatorArm64()
       targets.withType<KotlinMultiplatformAndroidLibraryTarget>().configureEach {
         compilerOptions {
           jvmTarget.set(JvmTarget.fromTarget(jvmBytecodeVersion.toString()))

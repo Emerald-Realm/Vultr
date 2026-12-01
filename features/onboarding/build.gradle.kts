@@ -15,6 +15,7 @@ dependencies {
   implementation(projects.core.common)
   implementation(projects.core.strings)
   implementation(projects.core.ui)
+  implementation(projects.features.ebook)
 
   implementation(libs.coil)
   implementation(libs.androidxCore)

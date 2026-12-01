@@ -11,6 +11,8 @@ import androidx.media3.exoplayer.PlayerMessage
 import dev.zacsweers.metro.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import voice.core.analytics.api.Analytics
@@ -58,7 +60,20 @@ class VoicePlayer(
   private val analytics: Analytics,
 ) : ForwardingPlayer(player) {
 
+  private val chapterMarkMessages = mutableListOf<PlayerMessage>()
+
   init {
+    scope.launch {
+      chapterRepo.marksChanged.collect { changedChapterId ->
+        val bookId = currentBookStoreId.data.first() ?: return@collect
+        val book = repo.get(bookId) ?: return@collect
+        if (book.chapters.any { it.id == changedChapterId }) {
+          withContext(Dispatchers.Main.immediate) {
+            registerChapterMarkCallbacks(book.chapters)
+          }
+        }
+      }
+    }
     player.addListener(
       object : Player.Listener {
         override fun onMediaItemTransition(
@@ -335,6 +350,8 @@ class VoicePlayer(
   }
 
   private fun registerChapterMarkCallbacks(chapters: List<Chapter>) {
+    chapterMarkMessages.forEach { it.cancel() }
+    chapterMarkMessages.clear()
     if (player is ExoPlayer) {
       val boundaryHandler = PlayerMessage.Target { _, payload ->
         if (payload is ChapterPausePayload && payload != ChapterPausePayload.Zero) {
@@ -357,6 +374,7 @@ class VoicePlayer(
             .setDeleteAfterDelivery(false)
             .setLooper(Looper.getMainLooper())
             .send()
+            .also { chapterMarkMessages += it }
         }
       }
     }

@@ -12,6 +12,7 @@ plugins {
 }
 
 android {
+  ndkVersion = "27.1.12297006"
 
   namespace = "voice.app"
 
@@ -28,8 +29,8 @@ android {
   defaultConfig {
     applicationId = "io.github.emeraldrealm.raven"
     // versionName is user-facing; versionCode must be a unique integer for Play
-    versionName = providers.gradleProperty("voice.versionName").orNull ?: "1.7"
-    versionCode = providers.gradleProperty("voice.versionCode").orNull?.toInt() ?: 8
+    versionName = providers.gradleProperty("voice.versionName").orNull ?: "1.9"
+    versionCode = providers.gradleProperty("voice.versionCode").orNull?.toInt() ?: 10
 
     testInstrumentationRunner = "voice.app.VoiceJUnitRunner"
   }
@@ -83,14 +84,35 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       ndk {
-        // Include native debug symbols in the AAB for Play Console crash/ANR analysis
-        debugSymbolLevel = "FULL"
+        // AndroidX dependencies retain function symbols, but not full debug information.
+        debugSymbolLevel = "SYMBOL_TABLE"
       }
     }
     getByName("debug") {
-      isMinifyEnabled = false
+      // Shrinks the test APK from about 110 MB to a size close to what Play delivers. Code is
+      // still debuggable; the mapping file is in build/outputs/mapping.
+      isMinifyEnabled = true
       applicationIdSuffix = ".debug"
       versionNameSuffix = "-debug"
+      // The voice runtimes ship native code for four CPU types. A test APK for a phone needs
+      // only one; Play splits release bundles per CPU type on its own.
+      ndk {
+        abiFilters += listOf("arm64-v8a")
+      }
+    }
+    // A test build that runs like the store release (optimized, not debuggable), so taps and
+    // animations feel the same as for users. It installs beside the store app as "Raven [Test]".
+    create("staging") {
+      initWith(getByName("release"))
+      signingConfig = signingConfigs.getByName("debug")
+      applicationIdSuffix = ".debug"
+      versionNameSuffix = "-test"
+      isDebuggable = false
+      matchingFallbacks += listOf("release")
+      ndk {
+        abiFilters.clear()
+        abiFilters += listOf("arm64-v8a")
+      }
     }
     all {
       setProguardFiles(
@@ -100,6 +122,7 @@ android {
         ),
       )
       buildConfigField(type = "Boolean", name = "INCLUDE_ANALYTICS", value = "false")
+      buildConfigField(type = "String", name = "GOOGLE_BOOKS_API_KEY", value = "\"${googleBooksApiKey()}\"")
     }
   }
 
@@ -130,6 +153,14 @@ android {
       add("META-INF/atomicfu.kotlin_module")
       add("META-INF/core.kotlin_module")
     }
+    // JNA ships CPU types that Android phones do not use.
+    jniLibs.excludes += listOf(
+      "lib/mips/**",
+      "lib/mips64/**",
+      "lib/loongarch64/**",
+      "lib/riscv64/**",
+      "lib/armeabi/**",
+    )
   }
 
   buildFeatures {
@@ -137,6 +168,14 @@ android {
   }
 
   androidComponents {
+    // Debug APKs are copied to a phone by hand, so their file size matters more than install
+    // speed: keep native code compressed inside the APK.
+    onVariants(selector().withBuildType("debug")) { variant ->
+      variant.packaging.jniLibs.useLegacyPackaging.set(true)
+    }
+    onVariants(selector().withBuildType("staging")) { variant ->
+      variant.packaging.jniLibs.useLegacyPackaging.set(true)
+    }
     onVariants(selector().withBuildType("release")) { variant ->
       val hasSigningConfig = variant.productFlavors.any { (_, flavor) ->
         when (flavor) {
@@ -146,9 +185,16 @@ android {
         }
       }
       if (!hasSigningConfig) {
-        throw GradleException(
-          "Release builds require signing. Create an ignored keystore.properties file at the repo root.",
-        )
+        val taskSuffix = variant.name.replaceFirstChar { it.uppercase() }
+        tasks.configureEach {
+          if (name == "package$taskSuffix" || name == "bundle$taskSuffix") {
+            doFirst {
+              throw GradleException(
+                "Release builds require signing. Create an ignored keystore.properties file at the repo root.",
+              )
+            }
+          }
+        }
       }
     }
   }
@@ -172,6 +218,7 @@ dependencies {
   implementation(projects.features.settings)
   implementation(projects.features.folderPicker)
   implementation(projects.features.bookOverview)
+  implementation(projects.features.ebook)
   implementation(projects.core.search)
   implementation(projects.features.cover)
   implementation(projects.core.documentfile)
@@ -185,7 +232,7 @@ dependencies {
 
   implementation(libs.serialization.json)
 
-  // Play-flavored builds use the Play In-App Review flow; sideloaded builds ship a no-op.
+  // Play-flavored builds ship the monthly rating reminder; sideloaded builds ship a no-op.
   "playImplementation"(projects.features.review.play)
   "githubImplementation"(projects.features.review.noop)
 
@@ -223,4 +270,16 @@ dependencies {
   androidTestImplementation(libs.compose.ui.testJunit)
   androidTestImplementation(libs.coroutines.test)
   androidTestUtil(libs.androidX.test.orchestrator)
+}
+
+// Read from ignored local.properties (googleBooksApiKey=...), a Gradle property, or the environment; never committed.
+fun googleBooksApiKey(): String {
+  val localFile = layout.settingsDirectory.file("local.properties").asFile
+  val local = Properties().apply { if (localFile.exists()) localFile.inputStream().use(::load) }
+  return (
+    providers.gradleProperty("raven.googleBooksApiKey").orNull
+      ?: local.getProperty("googleBooksApiKey")
+      ?: providers.environmentVariable("GOOGLE_BOOKS_API_KEY").orNull
+      ?: ""
+    ).trim().filter { it.isLetterOrDigit() || it == '-' || it == '_' }
 }

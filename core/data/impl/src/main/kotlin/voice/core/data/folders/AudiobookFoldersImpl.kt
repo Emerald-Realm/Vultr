@@ -44,7 +44,7 @@ internal constructor(
           val persistedUris = persistedUriPermissions.persistedUris()
           val documentFiles = uris
             .filter {
-              it in persistedUris
+              it in persistedUris || it.scheme == "file"
             }
             .map { uri ->
               DocumentFileWithUri(
@@ -59,6 +59,7 @@ internal constructor(
   }
 
   private fun Uri.toDocumentFile(folderType: FolderType): CachedDocumentFile {
+    if (scheme == "file") return cachedDocumentFileFactory.create(toString())
     val uri = when (folderType) {
       FolderType.SingleFile -> this
       FolderType.SingleFolder,
@@ -79,7 +80,7 @@ internal constructor(
     type: FolderType,
   ) {
     analytics.event("add_folder", mapOf("type" to type.name))
-    try {
+    if (uri.scheme != "file") try {
       context.contentResolver.takePersistableUriPermission(
         uri,
         Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,

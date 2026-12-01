@@ -18,14 +18,10 @@ internal class MdhdVisitor : AtomVisitor {
     val version = buffer.readUnsignedByte()
     if (version != 0 && version != 1) {
       Logger.w("Unexpected version $version in mdhd atom, expected 0 or 1")
-    } else {
-      val flagsSize = 3
-      val creationTimeSize = if (version == 0) 4 else 8
-      val modificationTimeSize = if (version == 0) 4 else 8
-      buffer.skipBytes(flagsSize + creationTimeSize + modificationTimeSize)
-      val timescale = buffer.readUnsignedInt()
-      Logger.v("Timescale: $timescale")
-      parseOutput.timeScales += timescale
+      return
     }
+    val timeFieldSize = if (version == 0) 4 else 8
+    buffer.skipBytes(3 + timeFieldSize * 2)
+    parseOutput.currentTrack?.timeScale = buffer.readUnsignedInt()
   }
 }

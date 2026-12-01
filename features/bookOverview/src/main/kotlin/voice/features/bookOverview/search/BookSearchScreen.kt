@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -27,6 +27,7 @@ import voice.features.bookOverview.overview.BookOverviewLayoutMode
 import voice.features.bookOverview.views.GridBook
 import voice.features.bookOverview.views.ListBookRow
 import voice.features.bookOverview.views.gridColumnCount
+import voice.features.bookOverview.views.rememberRowTitleLines
 import voice.core.strings.R as StringsR
 import voice.core.ui.R as UiR
 
@@ -92,17 +93,22 @@ internal fun BookSearchContent(
           )
         }
         BookOverviewLayoutMode.Grid -> {
+          val columns = gridColumnCount()
+          val titleLines = rememberRowTitleLines()
+          val rows = viewState.books.map { it.id }.chunked(columns)
           LazyVerticalGrid(
-            columns = GridCells.Fixed(gridColumnCount()),
+            columns = GridCells.Fixed(columns),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = contentPadding + PaddingValues(start = 8.dp, end = 8.dp, top = 24.dp, bottom = 4.dp),
             content = {
-              items(viewState.books) { book ->
+              itemsIndexed(viewState.books) { index, book ->
                 GridBook(
                   book = book,
                   onBookClick = onBookClick,
                   onBookLongClick = onBookClick,
+                  titleMinLines = titleLines.minLines(rows[index / columns]),
+                  onTitleWraps = { titleLines.report(book.id, it) },
                 )
               }
             },
