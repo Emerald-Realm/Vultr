@@ -39,6 +39,7 @@ develocity {
 
 include(":app")
 include(":navigation")
+include(":shared")
 
 include(":core:analytics:api")
 include(":core:analytics:noop")

@@ -1,6 +1,7 @@
 package voice.core.sleeptimer
 
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.jvm.JvmInline
 import kotlin.time.Duration
 
 interface SleepTimer {
