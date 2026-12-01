@@ -1,4 +1,4 @@
-package voice.features.bookOverview.details
+package voice.features.ebook
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

@@ -28,6 +28,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,11 +57,11 @@ fun EbookDetailsScreen(documentId: String) {
   var chapters by remember { mutableStateOf<List<String>>(emptyList()) }
   var converted by remember { mutableStateOf(setOf<Int>()) }
   var progress by remember { mutableStateOf<ReadingProgress?>(null) }
-  var convertChapter by remember { mutableStateOf<Int?>(null) }
-  var converting by remember { mutableStateOf(false) }
+  var convertChapter by rememberSaveable { mutableStateOf<Int?>(null) }
+  var converting by rememberSaveable { mutableStateOf(false) }
   val current = document
 
-  LaunchedEffect(current, conversionState) {
+  LaunchedEffect(current, conversionState.milestone) {
     val doc = current ?: return@LaunchedEffect
     chapters = runCatching { converter.chapterTitles(doc) }.getOrDefault(emptyList())
     converted = converter.convertedChapters(doc)
@@ -102,7 +103,10 @@ fun EbookDetailsScreen(documentId: String) {
     ) {
       item {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-          EbookCover(doc, Modifier.fillMaxWidth(0.55f))
+          androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(0.55f), contentAlignment = Alignment.Center) {
+            EbookCover(doc, Modifier.fillMaxWidth())
+            MakingProgressPie(doc.id, size = 64.dp)
+          }
         }
       }
       item {
@@ -115,7 +119,7 @@ fun EbookDetailsScreen(documentId: String) {
       }
       item {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally)) {
-          Stat(UiR.drawable.ic_mage_book, "${doc.chapterCount} ${if (doc.format == DocumentFormat.PDF.name) "pages" else "chapters"}")
+          Stat(UiR.drawable.ic_mage_book, "${doc.chapterCount} ${if (doc.format == DocumentFormat.PDF.name) "page" else "chapter"}${if (doc.chapterCount == 1) "" else "s"}")
           Stat(UiR.drawable.ic_mage_file, DocumentFormat.valueOf(doc.format).label.substringBefore(" ("))
           if (converted.isNotEmpty()) Stat(UiR.drawable.ic_mage_heaphone, "${converted.size} with audio")
         }
@@ -153,20 +157,7 @@ fun EbookDetailsScreen(documentId: String) {
           }
         }
       }
-      doc.description?.takeIf { it.isNotBlank() }?.let { description ->
-        item {
-          var expanded by remember { mutableStateOf(false) }
-          Column {
-            Text(description, style = MaterialTheme.typography.bodyLarge, maxLines = if (expanded) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
-            Text(
-              if (expanded) "Read less" else "Read more",
-              Modifier.padding(top = 4.dp).clickable { expanded = !expanded },
-              fontWeight = FontWeight.Bold,
-              style = MaterialTheme.typography.bodyLarge,
-            )
-          }
-        }
-      }
+      item { EbookDescription(doc) }
       item { Text("Chapters", style = MaterialTheme.typography.titleLarge) }
       itemsIndexed(chapters) { index, title ->
         Column(Modifier.fillMaxWidth().clickable { openReader(index) }) {
@@ -211,5 +202,75 @@ private fun Stat(
     MageIcon(icon, null, size = 18.dp, tint = RavenTheme.colors.primary)
     Spacer(Modifier.width(6.dp))
     Text(text, style = MaterialTheme.typography.labelLarge, color = RavenTheme.colors.caption)
+  }
+}
+
+/**
+ * The book's blurb, from the file or added by the listener. Without one, the listener can look
+ * one up online; only the title and author are sent, and only after the tap.
+ */
+@Composable
+private fun EbookDescription(doc: voice.core.data.ebook.SourceDocument) {
+  val graph = remember { rootGraphAs<EbookGraph>() }
+  val scope = rememberCoroutineScope()
+  var expanded by remember { mutableStateOf(false) }
+  var lookup by remember(doc.id) { mutableStateOf<DescriptionLookupResult?>(null) }
+  var searching by remember(doc.id) { mutableStateOf(false) }
+  var shown by remember(doc.id) { mutableStateOf(0) }
+  val description = doc.description?.takeIf { it.isNotBlank() }
+
+  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Text("Description", style = MaterialTheme.typography.titleLarge)
+    if (description != null) {
+      Text(description, style = MaterialTheme.typography.bodyLarge, maxLines = if (expanded) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
+      Text(
+        if (expanded) "Read less" else "Read more",
+        Modifier.clickable { expanded = !expanded },
+        fontWeight = FontWeight.Bold,
+        style = MaterialTheme.typography.bodyLarge,
+      )
+      return@Column
+    }
+    when (val result = lookup) {
+      is DescriptionLookupResult.Found -> {
+        val suggestion = result.suggestions[shown % result.suggestions.size]
+        Text(suggestion.text, style = MaterialTheme.typography.bodyLarge, maxLines = 8, overflow = TextOverflow.Ellipsis)
+        Text("From ${suggestion.source} · ${suggestion.matchedTitle}", style = MaterialTheme.typography.labelMedium, color = RavenTheme.colors.caption)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          Button(onClick = {
+            scope.launch { graph.ebookRepository.updateDocument(doc.id) { it.copy(description = suggestion.text) } }
+          }) { Text("Use this") }
+          if (result.suggestions.size > 1) {
+            OutlinedButton(onClick = { shown++ }) { Text("Next", color = RavenTheme.colors.title) }
+          }
+          androidx.compose.material3.TextButton(onClick = { lookup = null }) { Text("Cancel") }
+        }
+      }
+      else -> {
+        Text(
+          when (result) {
+            DescriptionLookupResult.NotFound -> "No description found online for this book."
+            DescriptionLookupResult.Offline -> "Could not reach the internet."
+            else -> "No description yet."
+          },
+          style = MaterialTheme.typography.bodyMedium,
+          color = RavenTheme.colors.caption,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          OutlinedButton(
+            onClick = {
+              searching = true
+              scope.launch {
+                lookup = graph.descriptionLookup.find(doc.title, doc.author)
+                shown = 0
+                searching = false
+              }
+            },
+            enabled = !searching,
+          ) { Text(if (searching) "Searching…" else "Find one online", color = RavenTheme.colors.title) }
+          androidx.compose.material3.TextButton(onClick = { graph.ebookNavigator.goTo(Destination.EbookEdit(doc.id)) }) { Text("Write one") }
+        }
+      }
+    }
   }
 }

@@ -98,7 +98,7 @@ fun CombinedLibraryScreen() {
   var choosingLibrary by remember { mutableStateOf(false) }
   var actionsFor by remember { mutableStateOf<LibraryItem?>(null) }
   actionsFor?.let { item ->
-    ItemActionsSheet(item, onDismiss = { actionsFor = null })
+    ItemActionsSheet(item, scope, onDismiss = { actionsFor = null })
   }
   if (choosingLibrary) LibraryChooserSheet("together") { choosingLibrary = false }
 
@@ -140,8 +140,8 @@ fun CombinedLibraryScreen() {
       val category = ReadingCategory.entries[page]
       val items = remember(audiobooks, documents, progress, category, conversions) {
         // An audiobook made from an e-book shows once, as the e-book with a headphones badge.
-        val shownDocuments = documents.orEmpty().map { it.id }.toSet()
-        val generated = conversions.filter { it.documentId in shownDocuments }.map { it.audiobookFolderUri }.toSet()
+        val audioIds = documents.orEmpty().associate { it.id to graph.audiobookConverter.audiobookId(it) }
+        val generated = audioIds.values.filterNotNull().map { it.value }.toSet()
         val audio = audiobooks.filter { it.id.value !in generated && it.readingCategory() == category }.map { LibraryItem.Audio(it) }
         val reading = documents.orEmpty().filter { progressById[it.id].category() == category }.map { document ->
           val readingProgress = progressById[document.id]
@@ -149,7 +149,7 @@ fun CombinedLibraryScreen() {
             document,
             readingProgress?.progress ?: 0f,
             readingProgress?.lastOpenedAt ?: document.addedAt,
-            hasAudio = conversions.any { it.documentId == document.id && it.status == "done" },
+            hasAudio = audioIds[document.id] != null,
           )
         }
         (audio + reading).sortedByDescending { it.recency }
@@ -274,6 +274,7 @@ private fun MixedCover(
       )
       is LibraryItem.Reading -> EbookCover(item.document, Modifier.fillMaxWidth())
     }
+    if (item is LibraryItem.Reading) MakingProgressPie(item.document.id, Modifier.align(Alignment.Center), size = 44.dp)
     when (item) {
       is LibraryItem.Audio -> KindBadge(UiR.drawable.ic_mage_heaphone, "Audiobook", Modifier.align(Alignment.TopEnd).padding(6.dp))
       is LibraryItem.Reading -> KindBadge(
@@ -315,10 +316,11 @@ private fun TileText(
 @Composable
 private fun ItemActionsSheet(
   item: LibraryItem,
+  // The screen's scope, not the sheet's: the sheet closes on tap, and its own scope would cancel the change.
+  scope: kotlinx.coroutines.CoroutineScope,
   onDismiss: () -> Unit,
 ) {
   val graph = remember { rootGraphAs<EbookGraph>() }
-  val scope = rememberCoroutineScope()
   val actions = when (item) {
     is LibraryItem.Audio -> listOf(
       voice.core.ui.BookAction("Open Audiobook", UiR.drawable.ic_mage_heaphone) { graph.ebookNavigator.goTo(Destination.BookDetails(item.book.id)) },
@@ -334,6 +336,7 @@ private fun ItemActionsSheet(
         }
       },
       voice.core.ui.BookActions.edit { graph.ebookNavigator.goTo(Destination.EditBook(item.book.id)) },
+      voice.core.ui.BookActions.remove("Remove from Library") { scope.launch { graph.libraryRemoval.remove(item.book.id) } },
     )
     is LibraryItem.Reading -> listOf(
       voice.core.ui.BookActions.read(started = item.progress > 0f) { graph.ebookNavigator.goTo(Destination.EbookReader(item.document.id)) },

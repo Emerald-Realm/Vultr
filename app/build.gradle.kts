@@ -153,14 +153,8 @@ android {
       add("META-INF/atomicfu.kotlin_module")
       add("META-INF/core.kotlin_module")
     }
-    // Native code that the voice runtimes ship but Raven never loads. MediaPipe's text to speech
-    // loads only libmediapipe_tasks_audio_jni; libmediapipe_tasks_jni serves other audio tasks.
-    // sherpa-onnx's JNI library needs only ONNX Runtime, not its C and C++ API libraries.
     // JNA ships CPU types that Android phones do not use.
     jniLibs.excludes += listOf(
-      "**/libmediapipe_tasks_jni.so",
-      "**/libsherpa-onnx-c-api.so",
-      "**/libsherpa-onnx-cxx-api.so",
       "lib/mips/**",
       "lib/mips64/**",
       "lib/loongarch64/**",

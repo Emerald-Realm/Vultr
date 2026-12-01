@@ -7,7 +7,7 @@ import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import voice.app.BuildConfig
-import voice.features.bookOverview.details.GoogleBooksApiKey
+import voice.features.ebook.GoogleBooksApiKey
 import java.security.MessageDigest
 
 @ContributesTo(AppScope::class)

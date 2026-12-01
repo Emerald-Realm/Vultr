@@ -1,4 +1,6 @@
 package voice.features.bookOverview.views
+
+import voice.core.ui.pressClickable
 import voice.core.ui.RavenTheme
 
 import androidx.compose.foundation.combinedClickable
@@ -110,7 +112,7 @@ internal fun ListBookRow(
   Column(
     modifier = modifier
       .fillMaxWidth()
-      .combinedClickable(
+      .pressClickable(
         onClick = { onBookClick(book.id) },
         onLongClick = { onBookLongClick(book.id) },
       ),

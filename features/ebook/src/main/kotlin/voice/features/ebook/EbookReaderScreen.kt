@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -110,7 +111,7 @@ private fun ReflowableReader(document: SourceDocument) {
   var controls by remember { mutableStateOf(true) }
   var showToc by remember { mutableStateOf(false) }
   var showSettings by remember { mutableStateOf(false) }
-  var convertChapter by remember { mutableStateOf<Int?>(null) }
+  var convertChapter by rememberSaveable { mutableStateOf<Int?>(null) }
   var listenSheet by remember { mutableStateOf(false) }
   var readAlong by remember { mutableStateOf(false) }
   var webView by remember { mutableStateOf<WebView?>(null) }
@@ -118,7 +119,7 @@ private fun ReflowableReader(document: SourceDocument) {
   val (settingsState, updateSettings) = rememberReadingSettings(document.id)
   val dark = RavenTheme.colors.isDark
   val conversionState by remember(document.id) { converter.state(document.id) }.collectAsState()
-  val audioBookId = remember(document.id, conversionState) { converter.audiobookFolderUri(document)?.let { BookId(it) } }
+  val audioBookId = remember(document.id, conversionState.milestone) { converter.audiobookFolderUri(document)?.let { BookId(it) } }
   val live by remember(audioBookId) { graph.ebookPlayer.livePlaybackStateFlow(audioBookId) }.collectAsState(initial = null)
 
   LaunchedEffect(document.id) {
@@ -148,12 +149,19 @@ private fun ReflowableReader(document: SourceDocument) {
     }
   }
 
+  /**
+   * Opens a chapter. When the listener opens one themselves while audio plays, the reader stops
+   * following the audio, so it does not pull them back; the audio keeps playing. Coming back to
+   * the chapter being read starts following again.
+   */
   fun openChapter(
     index: Int,
     at: Float,
+    byListener: Boolean = true,
   ) {
     val count = manifest?.chapters?.size ?: return
     if (index !in 0 until count) return
+    if (byListener && index != chapterIndex) readAlong = false
     chapterIndex = index
     startFraction = at
     fraction = at
@@ -178,20 +186,27 @@ private fun ReflowableReader(document: SourceDocument) {
     }
   }
 
-  // Read-along: follow the audio, highlight the spoken passage, and turn the chapter with it.
+  // Read-along: follow the audio, mark the spoken passage, and turn the chapter with it.
+  val segments = remember(chapterIndex, conversionState.milestone) { if (chapterIndex >= 0) converter.segments(document, chapterIndex) else emptyList() }
   LaunchedEffect(readAlong, live, chapterIndex) {
     val state = live ?: return@LaunchedEffect
-    if (!readAlong) return@LaunchedEffect
-    val playingIndex = state.chapterId.value.substringAfterLast('/').let { android.net.Uri.decode(it) }.take(3).toIntOrNull()?.minus(1)
-    if (playingIndex != null && playingIndex != chapterIndex) {
-      openChapter(playingIndex, 0f)
+    val playingIndex = android.net.Uri.decode(state.chapterId.value.substringAfterLast('/')).take(3).toIntOrNull()?.minus(1)
+    if (!readAlong) {
+      // Back on the chapter being read while it plays: follow it again.
+      if (state.isPlaying && playingIndex == chapterIndex) readAlong = true
       return@LaunchedEffect
     }
-    val segment = converter.segments(document, chapterIndex).lastOrNull { it.startMs <= state.positionMs }
-    val needle = segment?.text?.trim()?.take(60)
-    if (needle != null && needle != highlighted) {
-      highlighted = needle
-      webView?.findAllAsync(needle)
+    if (playingIndex != null && playingIndex != chapterIndex) {
+      openChapter(playingIndex, 0f, byListener = false)
+      return@LaunchedEffect
+    }
+    val text = segments.lastOrNull { it.startMs <= state.positionMs }?.text?.trim() ?: return@LaunchedEffect
+    if (text != highlighted) {
+      highlighted = text
+      // The page may still be loading; then nothing is marked and the next tick tries again.
+      webView?.evaluateJavascript("!!(window.ravenHighlight && ravenHighlight(${org.json.JSONObject.quote(text)}))") { marked ->
+        if (marked != "true" && highlighted == text) highlighted = null
+      }
     }
   }
 
@@ -205,8 +220,8 @@ private fun ReflowableReader(document: SourceDocument) {
         fraction = value
         latestSave()
       },
-      onNext = { latestOpen(chapterIndex + 1, 0f) },
-      onPrevious = { latestOpen(chapterIndex - 1, 1f) },
+      onNext = { latestOpen(chapterIndex + 1, 0f, true) },
+      onPrevious = { latestOpen(chapterIndex - 1, 1f, true) },
       onToggle = { controls = !controls },
     )
   }
@@ -291,7 +306,7 @@ private fun ReflowableReader(document: SourceDocument) {
   }
 
   if (listenSheet) {
-    val voice = remember(chapterIndex, conversionState) { converter.chapterVoices(document.id)[chapterIndex] }
+    val voice = remember(chapterIndex, conversionState.milestone) { converter.chapterVoices(document.id)[chapterIndex] }
     ModalBottomSheet(
       onDismissRequest = { listenSheet = false },
       containerColor = RavenTheme.colors.bgMain,
@@ -320,7 +335,7 @@ private fun ReflowableReader(document: SourceDocument) {
   }
 
   if (showToc && chapters != null) {
-    val converted = remember(conversionState) { converter.convertedChapters(document) }
+    val converted = remember(conversionState.milestone) { converter.convertedChapters(document) }
     ModalBottomSheet(
       onDismissRequest = { showToc = false },
       containerColor = RavenTheme.colors.bgMain,
