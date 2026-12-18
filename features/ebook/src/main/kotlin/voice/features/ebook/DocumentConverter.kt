@@ -15,7 +15,13 @@ data class DocumentManifest(
   val chapters: List<ManifestChapter>,
   val coverFile: String?,
   val description: String? = null,
-)
+  /** Older manifests listed EPUB files instead of the book's table of contents. */
+  val version: Int = 1,
+) {
+  companion object {
+    const val CURRENT_VERSION = 2
+  }
+}
 
 @Serializable
 data class ManifestChapter(
@@ -117,26 +123,29 @@ internal object DocumentConverter {
         }
       }
       val opfPath = File(root, "META-INF/container.xml").takeIf { it.exists() }?.let { container ->
-        Regex("full-path\\s*=\\s*\"([^\"]+)\"").find(container.readText())?.groupValues?.get(1)
+        Regex("full-path\\s*=\\s*[\"']([^\"']+)[\"']").find(container.readText())?.groupValues?.get(1)?.let(EpubChapters::decodeHref)
       } ?: error("EPUB has no container.xml")
-      val opfFile = File(root, opfPath)
-      val opfDir = opfFile.parentFile ?: root
-      val opf = parseOpf(opfFile.readText())
-
-      val titlesByHref = opf.tocHref?.let { href ->
-        val tocFile = File(opfDir, href)
-        if (tocFile.exists()) tocTitles(tocFile.readText()) else emptyMap()
+      val opfDir = opfPath.substringBeforeLast('/', "")
+      val opf = parseOpf(File(root, opfPath).readText())
+      val toc = listOfNotNull(opf.navHref, opf.ncxHref).firstNotNullOfOrNull { href ->
+        val path = EpubChapters.resolve(opfDir, href)
+        File(root, path).takeIf { it.isFile }?.let { EpubChapters.tocEntries(it.readText(), path) }?.takeIf { it.isNotEmpty() }
       }.orEmpty()
-
-      val chapters = opf.spine.mapIndexedNotNull { index, href ->
-        val file = File(opfDir, href)
-        if (!file.exists()) return@mapIndexedNotNull null
-        file.writeText(stripScripts(file.readText()))
-        val title = titlesByHref[href] ?: headingOf(file.readText()) ?: "Chapter ${index + 1}"
-        ManifestChapter(title, file.relativeTo(root).path)
-      }
-      val cover = opf.coverHref?.let { File(opfDir, it) }?.takeIf { it.exists() }?.relativeTo(root)?.path
-      return DocumentManifest(opf.title, opf.author, chapters, cover, opf.description)
+      val cleaned = mutableMapOf<String, String>()
+      val spine = opf.spine.map { EpubChapters.resolve(opfDir, it) }.filter { File(root, it).isFile }
+      val chapters = EpubChapters.build(
+        spine = spine,
+        toc = toc,
+        read = { path ->
+          cleaned.getOrPut(path) {
+            val file = File(root, path)
+            stripScripts(file.readText()).also(file::writeText)
+          }
+        },
+        write = { path, text -> File(root, path).writeText(text) },
+      )
+      val cover = opf.coverHref?.let { File(root, EpubChapters.resolve(opfDir, it)) }?.takeIf { it.exists() }?.relativeTo(root)?.path
+      return DocumentManifest(opf.title, opf.author, chapters, cover, opf.description, version = DocumentManifest.CURRENT_VERSION)
     }
 
     private data class Opf(
@@ -144,7 +153,8 @@ internal object DocumentConverter {
       val author: String?,
       val spine: List<String>,
       val coverHref: String?,
-      val tocHref: String?,
+      val ncxHref: String?,
+      val navHref: String?,
       val description: String?,
     )
 
@@ -189,27 +199,13 @@ internal object DocumentConverter {
         author = author,
         spine = spineIds.mapNotNull { manifest[it]?.first },
         coverHref = coverHref ?: coverId?.let { manifest[it]?.first },
-        tocHref = tocId?.let { manifest[it]?.first } ?: navHref,
+        ncxHref = tocId?.let { manifest[it]?.first } ?: manifest.values.firstOrNull { it.first.endsWith(".ncx", ignoreCase = true) }?.first,
+        navHref = navHref,
         description = description,
       )
     }
 
-    /** Reads chapter titles from an EPUB 2 NCX or an EPUB 3 nav document. */
-    private fun tocTitles(xml: String): Map<String, String> {
-      val result = mutableMapOf<String, String>()
-      Regex("<navPoint\\b.*?<text>(.*?)</text>.*?<content[^>]*src=\"([^\"]+)\"", RegexOption.DOT_MATCHES_ALL).findAll(xml).forEach {
-        result.putIfAbsent(decodeHref(it.groupValues[2].substringBefore('#')), cleanText(it.groupValues[1]))
-      }
-      Regex("<a[^>]*href=\"([^\"]+)\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).findAll(xml).forEach {
-        result.putIfAbsent(decodeHref(it.groupValues[1].substringBefore('#')), cleanText(it.groupValues[2]))
-      }
-      return result.filterValues { it.isNotBlank() }
-    }
-
-    private fun headingOf(html: String): String? = Regex("<h[1-3][^>]*>(.*?)</h[1-3]>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-      .find(html)?.groupValues?.get(1)?.let(::cleanText)?.takeIf { it.isNotBlank() && it.length < 120 }
-
-    private fun decodeHref(href: String): String = java.net.URLDecoder.decode(href.replace("+", "%2B"), "UTF-8")
+    private fun decodeHref(href: String): String = EpubChapters.decodeHref(href)
   }
 
   fun cleanText(html: String): String = html.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()

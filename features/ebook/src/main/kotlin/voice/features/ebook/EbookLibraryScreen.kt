@@ -153,6 +153,8 @@ fun EbookLibraryScreen() {
       IconButton(onClick = { sorting = true }) {
         voice.core.ui.DesignIcon("library_fluent_arrow_sort24_regular", "Sort", Modifier.size(24.dp), RavenTheme.colors.title)
       }
+      // One folder can hold audiobooks and e-books; the next page lists both.
+      IconAction(UiR.drawable.ic_mage_plus, "Add books") { graph.ebookNavigator.goTo(Destination.AddContent(voice.navigation.Origin.Default)) }
       IconAction(UiR.drawable.ic_mage_search, "Search") { graph.ebookNavigator.goTo(Destination.LibrarySearch) }
       IconAction(UiR.drawable.ic_mage_sound_waves, "Audiobook making") { graph.ebookNavigator.goTo(Destination.Conversions) }
       // Without the bottom dock (minimal interface), Settings must still be reachable.
