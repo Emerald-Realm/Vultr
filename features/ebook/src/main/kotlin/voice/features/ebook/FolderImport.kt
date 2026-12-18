@@ -182,11 +182,18 @@ fun ImportBooksScreen(
     chosen = all.map { it.second.uri }.toSet()
   }
 
-  fun finish(importedAudio: Boolean) {
+  fun finish(importedAudio: Boolean, importedText: Boolean) {
+    // Both kinds from one folder land in the library that shows both.
+    val library: Destination.Compose = when {
+      importedAudio && importedText -> Destination.CombinedLibrary
+      importedText -> Destination.EbookLibrary
+      else -> Destination.BookOverview
+    }
+    if (importedAudio && importedText) graph.ebookPreferences.setLastLibrary(TOGETHER)
     when (next) {
       Destination.ImportNext.AddEbooks -> graph.ebookNavigator.goTo(Destination.AddEbooks)
-      Destination.ImportNext.FinishOnboarding -> finishOnboarding(graph, scope)
-      Destination.ImportNext.Library -> graph.ebookNavigator.setRoot(if (importedAudio) Destination.BookOverview else Destination.EbookLibrary)
+      Destination.ImportNext.FinishOnboarding -> finishOnboarding(graph, scope, library)
+      Destination.ImportNext.Library -> graph.ebookNavigator.setRoot(library)
     }
   }
 
@@ -256,7 +263,10 @@ fun ImportBooksScreen(
               }
               Timing.mark("import.folders added=$added")
               importing = null
-              finish(importedAudio = list.any { it.second.isAudio && it.second.uri in chosen })
+              finish(
+                importedAudio = list.any { it.second.isAudio && it.second.uri in chosen },
+                importedText = list.any { !it.second.isAudio && it.second.uri in chosen },
+              )
             }
           },
           enabled = importing == null,
@@ -328,7 +338,8 @@ fun AddEbooksScreen() {
 private fun finishOnboarding(
   graph: EbookGraph,
   scope: kotlinx.coroutines.CoroutineScope,
+  library: Destination.Compose = Destination.BookOverview,
 ) {
   scope.launch { graph.ebookOnboardingCompleted.updateData { true } }
-  graph.ebookNavigator.setRoot(Destination.BookOverview)
+  graph.ebookNavigator.setRoot(library)
 }

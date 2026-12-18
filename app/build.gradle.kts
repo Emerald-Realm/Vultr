@@ -29,8 +29,8 @@ android {
   defaultConfig {
     applicationId = "io.github.emeraldrealm.raven"
     // versionName is user-facing; versionCode must be a unique integer for Play
-    versionName = providers.gradleProperty("voice.versionName").orNull ?: "1.9"
-    versionCode = providers.gradleProperty("voice.versionCode").orNull?.toInt() ?: 10
+    versionName = providers.gradleProperty("voice.versionName").orNull ?: "1.12"
+    versionCode = providers.gradleProperty("voice.versionCode").orNull?.toInt() ?: 22
 
     testInstrumentationRunner = "voice.app.VoiceJUnitRunner"
   }

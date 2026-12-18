@@ -49,6 +49,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import voice.core.common.rootGraphAs
 import voice.core.data.ebook.ReadingProgress
 import voice.core.data.ebook.SourceDocument
@@ -102,6 +111,7 @@ private fun ReflowableReader(document: SourceDocument) {
   val graph = remember { rootGraphAs<EbookGraph>() }
   val repository = graph.ebookRepository
   val converter = graph.audiobookConverter
+  val player = graph.ebookPlayer
   val scope = rememberCoroutineScope()
   var manifest by remember { mutableStateOf<DocumentManifest?>(null) }
   var failed by remember { mutableStateOf(false) }
@@ -112,21 +122,28 @@ private fun ReflowableReader(document: SourceDocument) {
   var showToc by remember { mutableStateOf(false) }
   var showSettings by remember { mutableStateOf(false) }
   var convertChapter by rememberSaveable { mutableStateOf<Int?>(null) }
-  var listenSheet by remember { mutableStateOf(false) }
+  // True while the page follows the audio: the spoken sentence is marked and chapters turn with it.
   var readAlong by remember { mutableStateOf(false) }
+  // The chapter the audio is being moved to; until the player reports it, the old chapter is ignored.
+  var switchingTo by remember { mutableStateOf<Int?>(null) }
+  var syncedOnOpen by remember { mutableStateOf(false) }
   var webView by remember { mutableStateOf<WebView?>(null) }
   var highlighted by remember { mutableStateOf<String?>(null) }
+  val snackbar = remember { SnackbarHostState() }
   val (settingsState, updateSettings) = rememberReadingSettings(document.id)
   val dark = RavenTheme.colors.isDark
   val conversionState by remember(document.id) { converter.state(document.id) }.collectAsState()
   val audioBookId = remember(document.id, conversionState.milestone) { converter.audiobookFolderUri(document)?.let { BookId(it) } }
-  val live by remember(audioBookId) { graph.ebookPlayer.livePlaybackStateFlow(audioBookId) }.collectAsState(initial = null)
+  // Without audio for this book, the player's state belongs to some other audiobook.
+  val live by remember(audioBookId) { audioBookId?.let { player.livePlaybackStateFlow(it) } ?: flowOf(null) }.collectAsState(initial = null)
+  val playingIndex = live?.let { spokenChapterIndex(it.chapterId) }
+  val converted = remember(conversionState.milestone, audioBookId) { converter.convertedChapters(document) }
 
   LaunchedEffect(document.id) {
     manifest = runCatching { repository.manifest(document) }.getOrNull()
     failed = manifest == null
     val saved = repository.readingProgress(document.id)
-    chapterIndex = (saved?.chapterIndex ?: 0).coerceIn(0, (manifest?.chapters?.size ?: 1) - 1)
+    chapterIndex = (saved?.chapterIndex ?: 0).coerceIn(0, ((manifest?.chapters?.size ?: 1) - 1).coerceAtLeast(0))
     startFraction = saved?.chapterFraction ?: 0f
     fraction = startFraction
   }
@@ -149,10 +166,34 @@ private fun ReflowableReader(document: SourceDocument) {
     }
   }
 
+  /** Plays [index] from [atMs] and follows it. False when that chapter has no audio yet. */
+  fun startAudio(
+    index: Int,
+    atMs: Long,
+  ): Boolean {
+    val audio = converter.chapterAudio(document, index) ?: return false
+    val bookId = audioBookId ?: return false
+    switchingTo = index
+    readAlong = true
+    highlighted = null
+    scope.launch {
+      graph.ebookCurrentBook.updateData { bookId }
+      player.setPosition(atMs, ChapterId(android.net.Uri.fromFile(audio).toString()))
+      player.play()
+    }
+    return true
+  }
+
+  /** Starts the chapter's audio at the sentence nearest to where the reader is. */
+  fun listenFromHere(index: Int, at: Float) {
+    val sentences = ReadAlong.sentences(converter.segments(document, index))
+    val startMs = if (at <= 0.02f) 0L else sentences.getOrNull((sentences.size * at).toInt().coerceAtMost(sentences.lastIndex))?.startMs ?: 0L
+    if (!startAudio(index, startMs)) convertChapter = index
+  }
+
   /**
-   * Opens a chapter. When the listener opens one themselves while audio plays, the reader stops
-   * following the audio, so it does not pull them back; the audio keeps playing. Coming back to
-   * the chapter being read starts following again.
+   * Opens a chapter. When the listener turns to another chapter during read-along, the audio
+   * moves there too, unless they turned that off. A chapter without audio pauses it.
    */
   fun openChapter(
     index: Int,
@@ -161,7 +202,18 @@ private fun ReflowableReader(document: SourceDocument) {
   ) {
     val count = manifest?.chapters?.size ?: return
     if (index !in 0 until count) return
-    if (byListener && index != chapterIndex) readAlong = false
+    if (byListener && index != chapterIndex) {
+      val following = readAlong && live?.isPlaying == true
+      when {
+        !following -> readAlong = false
+        settingsState?.effective?.audioFollowsPages == false -> readAlong = false
+        !startAudio(index, 0L) -> {
+          player.pause()
+          readAlong = false
+          scope.launch { snackbar.showSnackbar("This chapter has no audio yet. Audio paused.") }
+        }
+      }
+    }
     chapterIndex = index
     startFraction = at
     fraction = at
@@ -169,30 +221,32 @@ private fun ReflowableReader(document: SourceDocument) {
     save()
   }
 
-  fun playChapterAudio() {
-    val audio = converter.chapterAudio(document, chapterIndex)
-    val bookId = audioBookId
-    if (audio == null || bookId == null) {
-      convertChapter = chapterIndex
-      return
-    }
-    scope.launch {
-      graph.ebookCurrentBook.updateData { bookId }
-      val segment = converter.segments(document, chapterIndex)
-      val startMs = segment.getOrNull((segment.size * fraction).toInt().coerceAtMost(segment.lastIndex))?.startMs ?: 0L
-      graph.ebookPlayer.setPosition(startMs, ChapterId(android.net.Uri.fromFile(audio).toString()))
-      graph.ebookPlayer.play()
-      readAlong = true
+  val segments = remember(chapterIndex, conversionState.milestone) { if (chapterIndex >= 0) converter.segments(document, chapterIndex) else emptyList() }
+  val sentences = remember(segments) { ReadAlong.sentences(segments) }
+  val settings = settingsState?.effective
+
+  LaunchedEffect(switchingTo) {
+    if (switchingTo != null) {
+      delay(4000)
+      switchingTo = null
     }
   }
 
-  // Read-along: follow the audio, mark the spoken passage, and turn the chapter with it.
-  val segments = remember(chapterIndex, conversionState.milestone) { if (chapterIndex >= 0) converter.segments(document, chapterIndex) else emptyList() }
-  LaunchedEffect(readAlong, live, chapterIndex) {
+  // Opening a book whose audio is playing joins it at the spoken chapter.
+  LaunchedEffect(live != null, manifest, chapterIndex >= 0) {
     val state = live ?: return@LaunchedEffect
-    val playingIndex = android.net.Uri.decode(state.chapterId.value.substringAfterLast('/')).take(3).toIntOrNull()?.minus(1)
+    if (syncedOnOpen || manifest == null || chapterIndex < 0) return@LaunchedEffect
+    syncedOnOpen = true
+    if (state.isPlaying && playingIndex != null) readAlong = true
+  }
+
+  // Read-along: follow the audio, mark the spoken sentence, and turn the chapter with it.
+  LaunchedEffect(readAlong, live, chapterIndex, settings?.highlight) {
+    val state = live ?: return@LaunchedEffect
+    switchingTo?.let { target ->
+      if (playingIndex == target) switchingTo = null else return@LaunchedEffect
+    }
     if (!readAlong) {
-      // Back on the chapter being read while it plays: follow it again.
       if (state.isPlaying && playingIndex == chapterIndex) readAlong = true
       return@LaunchedEffect
     }
@@ -200,7 +254,12 @@ private fun ReflowableReader(document: SourceDocument) {
       openChapter(playingIndex, 0f, byListener = false)
       return@LaunchedEffect
     }
-    val text = segments.lastOrNull { it.startMs <= state.positionMs }?.text?.trim() ?: return@LaunchedEffect
+    val spoken = if (settings?.highlight == ReadAlongHighlight.Passage) {
+      segments.lastOrNull { it.startMs <= state.positionMs }?.text
+    } else {
+      sentences.getOrNull(ReadAlong.indexAt(sentences, state.positionMs))?.text
+    }
+    val text = spoken?.trim() ?: return@LaunchedEffect
     if (text != highlighted) {
       highlighted = text
       // The page may still be loading; then nothing is marked and the next tick tries again.
@@ -214,6 +273,11 @@ private fun ReflowableReader(document: SourceDocument) {
 
   val latestOpen by rememberUpdatedState(::openChapter)
   val latestSave by rememberUpdatedState(::save)
+  val latestReadFromHere by rememberUpdatedState { text: String ->
+    val index = chapterIndex
+    val startMs = if (index in converted) ReadAlong.startOf(sentences, text) else null
+    startMs?.let { { if (!startAudio(index, it)) convertChapter = index } }
+  }
   val bridge = remember {
     ReaderBridge(
       onPosition = { value ->
@@ -223,11 +287,19 @@ private fun ReflowableReader(document: SourceDocument) {
       onNext = { latestOpen(chapterIndex + 1, 0f, true) },
       onPrevious = { latestOpen(chapterIndex - 1, 1f, true) },
       onToggle = { controls = !controls },
+      onReadFromHere = { text -> latestReadFromHere(text) },
     )
   }
 
   val chapters = manifest?.chapters
-  val settings = settingsState?.effective
+  val chapterHasAudio = chapterIndex in converted
+  val barMode = when {
+    chapters == null || chapterIndex < 0 -> null
+    playingIndex == chapterIndex || switchingTo == chapterIndex -> BarMode.Following
+    live?.isPlaying == true && playingIndex != null -> BarMode.Elsewhere
+    chapterHasAudio -> BarMode.Ready
+    else -> null
+  }
   Box(Modifier.fillMaxSize().background(RavenTheme.colors.bgMain)) {
     when {
       failed -> Text("Raven could not open this book.", Modifier.align(Alignment.Center).padding(32.dp))
@@ -235,8 +307,10 @@ private fun ReflowableReader(document: SourceDocument) {
       else -> {
         val chapter = chapters[chapterIndex]
         val file = File(repository.workDir(document.id), chapter.file)
+        val nextTitle = chapters.getOrNull(chapterIndex + 1)?.title
         AndroidView(
-          modifier = Modifier.fillMaxSize(),
+          // The player bar stays on screen, so the page ends above it.
+          modifier = Modifier.fillMaxSize().padding(bottom = if (barMode != null) PLAYER_BAR_HEIGHT else 0.dp),
           factory = { context ->
             WebView(context).apply {
               this.settings.javaScriptEnabled = true
@@ -249,10 +323,12 @@ private fun ReflowableReader(document: SourceDocument) {
             }
           },
           update = { view ->
-            val key = "${file.path}|$settings|$dark|$startFraction"
+            val look = settings.pageLook()
+            val key = "${file.path}|$look|$dark|$startFraction|$nextTitle"
             if (view.tag != key) {
               view.tag = key
-              val html = ReaderHtml.wrap(file.readText(), settings, dark, startFraction)
+              highlighted = null
+              val html = ReaderHtml.wrap(file.readText(), look, dark, startFraction, nextTitle)
               view.loadDataWithBaseURL("file://${file.parent}/", html, "text/html", "utf-8", null)
             }
           },
@@ -272,60 +348,65 @@ private fun ReflowableReader(document: SourceDocument) {
             color = RavenTheme.colors.title,
           )
           IconAction(UiR.drawable.ic_mage_playlist, "Table of contents") { showToc = true }
-          IconAction(
-            if (readAlong && live?.isPlaying == true) UiR.drawable.ic_mage_pause else UiR.drawable.ic_mage_heaphone,
-            if (readAlong) "Pause read-along" else "Listen",
-          ) {
-            when {
-              readAlong && live?.isPlaying == true -> graph.ebookPlayer.pause()
-              converter.chapterAudio(document, chapterIndex) != null -> listenSheet = true
-              else -> convertChapter = chapterIndex
-            }
+          if (!chapterHasAudio) {
+            IconAction(UiR.drawable.ic_mage_heaphone, "Make audio for this chapter") { convertChapter = chapterIndex }
           }
           IconAction(UiR.drawable.ic_mage_settings, "Reading settings") { showSettings = true }
         }
       }
-      Surface(Modifier.fillMaxWidth().align(Alignment.BottomCenter), color = RavenTheme.colors.bgMain) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-          TextButton(onClick = { openChapter(chapterIndex - 1, 0f) }, enabled = chapterIndex > 0) {
-            Text("Previous", color = if (chapterIndex > 0) RavenTheme.colors.title else RavenTheme.colors.caption)
-          }
-          Text(
-            "${chapterIndex + 1} of ${chapters.size} · ${(fraction * 100).toInt()}%",
-            Modifier.weight(1f),
-            fontSize = 12.sp,
-            color = RavenTheme.colors.caption,
-            textAlign = TextAlign.Center,
-          )
-          TextButton(onClick = { openChapter(chapterIndex + 1, 0f) }, enabled = chapterIndex < chapters.lastIndex) {
-            Text("Next", color = if (chapterIndex < chapters.lastIndex) RavenTheme.colors.title else RavenTheme.colors.caption)
+    }
+    Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
+      SnackbarHost(snackbar)
+      if (controls && chapters != null && chapterIndex >= 0) {
+        Surface(Modifier.fillMaxWidth(), color = RavenTheme.colors.bgMain) {
+          Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { openChapter(chapterIndex - 1, 0f) }, enabled = chapterIndex > 0) {
+              Text("Previous", color = if (chapterIndex > 0) RavenTheme.colors.title else RavenTheme.colors.caption)
+            }
+            Text(
+              "${chapterIndex + 1} of ${chapters.size} · ${(fraction * 100).toInt()}%",
+              Modifier.weight(1f),
+              fontSize = 12.sp,
+              color = RavenTheme.colors.caption,
+              textAlign = TextAlign.Center,
+            )
+            TextButton(onClick = { openChapter(chapterIndex + 1, 0f) }, enabled = chapterIndex < chapters.lastIndex) {
+              Text("Next", color = if (chapterIndex < chapters.lastIndex) RavenTheme.colors.title else RavenTheme.colors.caption)
+            }
           }
         }
       }
-    }
-  }
-
-  if (listenSheet) {
-    val voice = remember(chapterIndex, conversionState.milestone) { converter.chapterVoices(document.id)[chapterIndex] }
-    ModalBottomSheet(
-      onDismissRequest = { listenSheet = false },
-      containerColor = RavenTheme.colors.bgMain,
-      contentColor = RavenTheme.colors.title,
-      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
-      Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
-        Text("Listen", Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.titleLarge)
-        voice?.let {
-          Text("Read by ${it.voiceName} · ${it.voiceDetail}", Modifier.padding(horizontal = 12.dp, vertical = 4.dp), fontSize = 13.sp, color = RavenTheme.colors.caption)
-        }
-        ListenAction(UiR.drawable.ic_mage_play_circle, "Play with read-along") {
-          listenSheet = false
-          playChapterAudio()
-        }
-        ListenAction(UiR.drawable.ic_mage_refresh, "Make again with another voice") {
-          listenSheet = false
-          convertChapter = chapterIndex
-        }
+      if (barMode != null && chapters != null) {
+        val state = live
+        ReadAlongBar(
+          mode = barMode,
+          title = when (barMode) {
+            BarMode.Elsewhere -> "Playing: ${playingIndex?.let { chapters.getOrNull(it)?.title } ?: "another chapter"}"
+            BarMode.Ready -> "Listen to this chapter"
+            BarMode.Following -> chapters[chapterIndex].title
+          },
+          positionMs = if (barMode == BarMode.Following) state?.positionMs ?: 0L else 0L,
+          durationMs = segments.lastOrNull()?.endMs ?: 0L,
+          isPlaying = state?.isPlaying == true,
+          onPlayPause = {
+            when {
+              barMode == BarMode.Ready -> listenFromHere(chapterIndex, fraction)
+              state?.isPlaying == true -> player.pause()
+              else -> {
+                readAlong = true
+                player.play()
+              }
+            }
+          },
+          onRewind = { player.rewind() },
+          onForward = { player.fastForward() },
+          onGoToSpoken = {
+            readAlong = true
+            playingIndex?.let { openChapter(it, 0f, byListener = false) }
+          },
+          onRemake = { convertChapter = chapterIndex },
+          onOpenPlayer = { audioBookId?.let { graph.ebookNavigator.goTo(voice.navigation.Destination.Playback(it)) } },
+        )
       }
     }
   }
@@ -335,11 +416,10 @@ private fun ReflowableReader(document: SourceDocument) {
   }
 
   if (showToc && chapters != null) {
-    val converted = remember(conversionState.milestone) { converter.convertedChapters(document) }
     ModalBottomSheet(
       onDismissRequest = { showToc = false },
       containerColor = RavenTheme.colors.bgMain,
-    contentColor = RavenTheme.colors.title,
+      contentColor = RavenTheme.colors.title,
       sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
       Column(Modifier.navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
@@ -366,8 +446,10 @@ private fun ReflowableReader(document: SourceDocument) {
               ChapterAudioSlot(
                 hasAudio = index in converted,
                 onPlay = {
+                  // Read-along stays in the reader: open the chapter and play it here.
                   showToc = false
-                  scope.launch { playChapterAudio(graph, document, index) }
+                  openChapter(index, 0f, byListener = false)
+                  if (!startAudio(index, 0L)) convertChapter = index
                 },
                 onMake = {
                   showToc = false
@@ -394,11 +476,108 @@ private fun ReflowableReader(document: SourceDocument) {
   }
 }
 
+private val PLAYER_BAR_HEIGHT = 84.dp
+
+/** The chapter number in an audio file name such as "004 Chapter 4.m4a", counted from 0. */
+private fun spokenChapterIndex(id: ChapterId): Int? =
+  android.net.Uri.decode(id.value.substringAfterLast('/')).take(3).toIntOrNull()?.minus(1)
+
+private enum class BarMode {
+  /** The audio is on the chapter on screen. */
+  Following,
+
+  /** The audio plays another chapter of this book. */
+  Elsewhere,
+
+  /** The chapter has audio and nothing of this book plays. */
+  Ready,
+}
+
+/** The player that stays at the bottom of the reader while a chapter has audio. */
+@Composable
+private fun ReadAlongBar(
+  mode: BarMode,
+  title: String,
+  positionMs: Long,
+  durationMs: Long,
+  isPlaying: Boolean,
+  onPlayPause: () -> Unit,
+  onRewind: () -> Unit,
+  onForward: () -> Unit,
+  onGoToSpoken: () -> Unit,
+  onRemake: () -> Unit,
+  onOpenPlayer: () -> Unit,
+) {
+  Surface(
+    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).heightIn(min = PLAYER_BAR_HEIGHT - 12.dp),
+    shape = RoundedCornerShape(16.dp),
+    color = RavenTheme.colors.bgSecondary,
+    contentColor = RavenTheme.colors.title,
+  ) {
+    Row(Modifier.padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+      if (mode == BarMode.Following) {
+        IconAction(UiR.drawable.ic_mage_previous, "Back a little", onClick = onRewind)
+      }
+      Column(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 8.dp)) {
+        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, color = RavenTheme.colors.title)
+        when (mode) {
+          BarMode.Following -> {
+            val done = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+            Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(RavenTheme.colors.borderMild)) {
+              Box(Modifier.fillMaxWidth(done).height(3.dp).background(RavenTheme.colors.primary))
+            }
+            Text("${clock(positionMs)} / ${clock(durationMs)}", fontSize = 11.sp, color = RavenTheme.colors.caption)
+          }
+          BarMode.Elsewhere -> TextButton(onClick = onGoToSpoken, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+            Text("Go to the spoken chapter", fontSize = 12.sp, color = RavenTheme.colors.primary)
+          }
+          BarMode.Ready -> Text("Starts where you are reading. Double-tap a sentence to start there.", fontSize = 11.sp, color = RavenTheme.colors.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+      }
+      if (mode == BarMode.Following) {
+        IconAction(UiR.drawable.ic_mage_next, "Forward a little", onClick = onForward)
+      }
+      IconAction(
+        if (isPlaying && mode != BarMode.Ready) UiR.drawable.ic_mage_pause else UiR.drawable.ic_mage_play,
+        if (isPlaying && mode != BarMode.Ready) "Pause" else "Play",
+        tint = RavenTheme.colors.primary,
+        onClick = onPlayPause,
+      )
+      var menu by remember { mutableStateOf(false) }
+      Box {
+        IconAction(UiR.drawable.ic_mage_dots, "More") { menu = true }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+          DropdownMenuItem(
+            text = { Text("Open the full player") },
+            onClick = {
+              menu = false
+              onOpenPlayer()
+            },
+          )
+          DropdownMenuItem(
+            text = { Text("Make this chapter again") },
+            onClick = {
+              menu = false
+              onRemake()
+            },
+          )
+        }
+      }
+    }
+  }
+}
+
+private fun clock(ms: Long): String {
+  val seconds = ms / 1000
+  return if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60) else "%d:%02d".format(seconds / 60, seconds % 60)
+}
+
 internal class ReaderBridge(
   private val onPosition: (Float) -> Unit,
   private val onNext: () -> Unit,
   private val onPrevious: () -> Unit,
   private val onToggle: () -> Unit,
+  private val onReadFromHere: (String) -> (() -> Unit)? = { null },
 ) {
   private val main = Handler(Looper.getMainLooper())
 
@@ -421,23 +600,12 @@ internal class ReaderBridge(
   fun toggleControls() {
     main.post(onToggle)
   }
-}
 
-@Composable
-private fun ListenAction(
-  icon: Int,
-  label: String,
-  onClick: () -> Unit,
-) {
-  Row(
-    Modifier
-      .fillMaxWidth()
-      .clickable(onClick = onClick)
-      .padding(horizontal = 12.dp, vertical = 14.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    MageIcon(icon, null, size = 22.dp)
-    androidx.compose.foundation.layout.Spacer(Modifier.padding(horizontal = 8.dp))
-    Text(label, fontSize = 15.sp, color = RavenTheme.colors.title)
+  /** Called on the page's thread; true when the chapter's audio will start at that text. */
+  @JavascriptInterface
+  fun readFromHere(text: String): Boolean {
+    val action = onReadFromHere(text) ?: return false
+    main.post(action)
+    return true
   }
 }

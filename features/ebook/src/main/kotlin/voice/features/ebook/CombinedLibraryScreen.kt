@@ -115,6 +115,8 @@ fun CombinedLibraryScreen() {
         Spacer(Modifier.width(4.dp))
         MageIcon(UiR.drawable.ic_mage_chevron_down, null, size = 20.dp)
       }
+      // One folder can hold audiobooks and e-books; the next page lists both.
+      IconAction(UiR.drawable.ic_mage_plus, "Add books") { graph.ebookNavigator.goTo(Destination.AddContent(voice.navigation.Origin.Default)) }
       if (prefs.mode != voice.core.data.InterfaceMode.DEFAULT) {
         IconAction(UiR.drawable.ic_mage_settings, "Settings") { graph.ebookNavigator.goTo(Destination.Settings) }
       }

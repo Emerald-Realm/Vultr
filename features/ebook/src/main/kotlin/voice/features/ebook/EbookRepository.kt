@@ -254,12 +254,34 @@ class EbookRepository(
     val format = DocumentFormat.valueOf(document.format)
     if (!format.reflowable) return@withContext null
     val file = File(workDir(document.id), MANIFEST)
-    if (!file.exists()) {
-      val uri = Uri.parse(document.sourceUri)
-      val manifest = DocumentConverter.convert(format, { context.contentResolver.openInputStream(uri)!! }, workDir(document.id), document.title)
-      file.writeText(json.encodeToString(DocumentManifest.serializer(), manifest))
+    val saved = file.takeIf { it.exists() }?.let { runCatching { json.decodeFromString(DocumentManifest.serializer(), it.readText()) }.getOrNull() }
+    if (saved != null && !needsNewChapters(document, format, saved)) return@withContext saved
+    val uri = Uri.parse(document.sourceUri)
+    val manifest = runCatching {
+      DocumentConverter.convert(format, { context.contentResolver.openInputStream(uri)!! }, workDir(document.id), document.title)
+    }.getOrElse { error ->
+      // The original file is gone or unreadable; an older chapter list still opens the book.
+      if (saved != null) return@withContext saved else throw error
     }
-    json.decodeFromString(DocumentManifest.serializer(), file.readText())
+    file.writeText(json.encodeToString(DocumentManifest.serializer(), manifest))
+    if (manifest.chapters.size != document.chapterCount) {
+      dao.document(document.id)?.let { dao.putDocument(it.copy(chapterCount = manifest.chapters.size)) }
+    }
+    manifest
+  }
+
+  /**
+   * EPUBs imported before chapters followed the table of contents are rebuilt once. A book with
+   * audio keeps its old chapters, because its audio and read-along are stored by chapter number.
+   */
+  private fun needsNewChapters(
+    document: SourceDocument,
+    format: DocumentFormat,
+    manifest: DocumentManifest,
+  ): Boolean {
+    if (format != DocumentFormat.EPUB || manifest.version >= DocumentManifest.CURRENT_VERSION) return false
+    val readAlong = File(context.filesDir, "read-along/${document.id}")
+    return readAlong.listFiles()?.none { it.name.endsWith(".json") && it.name != "voices.json" } ?: true
   }
 
   fun workDir(documentId: String): File = File(context.filesDir, "ebooks/$documentId")
