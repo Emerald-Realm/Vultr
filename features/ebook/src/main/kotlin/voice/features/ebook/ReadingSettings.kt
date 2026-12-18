@@ -13,7 +13,19 @@ data class ReadingSettings(
   val alignment: ReaderAlignment = ReaderAlignment.Start,
   val theme: ReaderTheme = ReaderTheme.System,
   val layout: ReaderLayout = ReaderLayout.Scroll,
-)
+  val highlight: ReadAlongHighlight = ReadAlongHighlight.Sentence,
+  /** Turning to another chapter during read-along moves the audio there too. */
+  val audioFollowsPages: Boolean = true,
+) {
+  /** Only these settings change how the page looks; read-along choices do not reload it. */
+  fun pageLook(): ReadingSettings = copy(highlight = ReadAlongHighlight.Sentence, audioFollowsPages = true)
+}
+
+@Serializable
+enum class ReadAlongHighlight(val label: String) {
+  Sentence("Sentence"),
+  Passage("Passage"),
+}
 
 @Serializable
 enum class ReaderFont(val label: String, val css: String) {

@@ -820,11 +820,13 @@ class AudiobookConverter(
 
     const val PDF_PAGES_PER_SECTION = 10
 
+    // The head holds the file's <title>, which is not on the page and must not be read aloud.
     fun htmlToSpeechText(html: String): String = html
-      .replace(Regex("<(script|style)\\b.*?</\\1>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
+      .replace(Regex("<head\\b.*?</head>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
+      .replace(Regex("<(script|style|title)\\b.*?</\\1>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
       .replace(Regex("</(p|h[1-6]|li|div|br)>|<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
       .replace(Regex("<[^>]+>"), " ")
-      .replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'")
+      .let(EpubChapters::decodeEntities)
       .lines().map { it.replace(Regex("\\s+"), " ").trim() }.filter { it.isNotEmpty() }
       .joinToString("\n")
 

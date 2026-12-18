@@ -80,5 +80,7 @@ class DocumentConverterTest {
     assertTrue(html.contains("padding: 94px 10px 118px 10px !important"))
     assertTrue(html.contains("line-height: 1.8 !important"))
     assertTrue(html.contains("margin-bottom: 1.2em !important"))
+    assertTrue(html.contains("search(/\\S+$/)"))
+    assertTrue(html.endsWith("</script></body></html>"))
   }
 }

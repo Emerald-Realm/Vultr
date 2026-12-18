@@ -41,7 +41,8 @@ class AddContentViewModel(
       Destination.ImportBooks(
         folders = listOf(uri.toString()),
         onlyNew = false,
-        next = if (origin == Origin.Onboarding) Destination.ImportNext.AddEbooks else Destination.ImportNext.Library,
+        // The scan finds audiobooks and e-books together, so onboarding needs no second folder step.
+        next = if (origin == Origin.Onboarding) Destination.ImportNext.FinishOnboarding else Destination.ImportNext.Library,
       ),
     )
   }

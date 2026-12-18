@@ -14,22 +14,28 @@ internal object ReaderHtml {
     settings: ReadingSettings,
     darkSystem: Boolean,
     startFraction: Float,
+    nextTitle: String? = null,
   ): String {
     val theme = when (settings.theme) {
       ReaderTheme.System -> if (darkSystem) ReaderTheme.Dark else ReaderTheme.Light
       else -> settings.theme
     }
     val css = css(settings, theme)
-    val script = script(settings.layout, startFraction) + "\n" + HIGHLIGHT_SCRIPT
+    val script = script(settings.layout, startFraction) + "\n" + HIGHLIGHT_SCRIPT + "\n" + READ_FROM_HERE_SCRIPT
+    val footer = if (settings.layout == ReaderLayout.Scroll && nextTitle != null) {
+      "<div id=\"raven-next\"><span>Swipe up for the next chapter</span><b>${DocumentConverter.escape(nextTitle)}</b></div>"
+    } else {
+      ""
+    }
     val headClose = Regex("</head>", RegexOption.IGNORE_CASE)
     val bodyClose = Regex("</body>", RegexOption.IGNORE_CASE)
     var html = chapterHtml
     html = if (headClose.containsMatchIn(html)) {
-      headClose.replaceFirst(html, "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>$css</style></head>")
+      headClose.replaceFirst(html, Regex.escapeReplacement("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>$css</style></head>"))
     } else {
       "<html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>$css</style></head><body>$html</body></html>"
     }
-    html = if (bodyClose.containsMatchIn(html)) bodyClose.replaceFirst(html, "<script>$script</script></body>") else "$html<script>$script</script>"
+    html = if (bodyClose.containsMatchIn(html)) bodyClose.replaceFirst(html, Regex.escapeReplacement("$footer<script>$script</script></body>")) else "$html$footer<script>$script</script>"
     return html
   }
 
@@ -65,6 +71,9 @@ internal object ReaderHtml {
       img, svg, video { max-width: 100% !important; height: auto !important; }
       a { color: inherit !important; }
       ::highlight(raven) { background-color: rgba(255, 193, 7, 0.38); }
+      #raven-next { margin: 48px 0 24px 0 !important; padding: 20px 0 !important; text-align: center !important; opacity: 0.6; font-family: sans-serif !important; font-size: 14px !important; }
+      #raven-next span, #raven-next b { display: block !important; text-align: center !important; }
+      #raven-next b { margin-top: 4px !important; font-size: 16px !important; }
     """.trimIndent()
   }
 
@@ -90,7 +99,12 @@ internal object ReaderHtml {
         document.addEventListener('touchstart', function(e) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now(); }, {passive: true});
         document.addEventListener('touchend', function(e) {
           var dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
-          if (Date.now() - st < 600 && Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) { if (dx < 0) { if (page() < pages() - 1) go(page() + 1); else Raven.nextChapter(); } else { if (page() > 0) go(page() - 1); else Raven.previousChapter(); } }
+          if (Date.now() - st > 700) return;
+          var forward = null;
+          if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) forward = dx < 0;
+          else if (Math.abs(dy) > 90 && Math.abs(dy) > 2 * Math.abs(dx)) forward = dy < 0;
+          if (forward === true) { if (page() < pages() - 1) go(page() + 1); else Raven.nextChapter(); }
+          if (forward === false) { if (page() > 0) go(page() - 1); else Raven.previousChapter(); }
         }, {passive: true});
 
         document.addEventListener('click', function(e) {
@@ -109,11 +123,21 @@ internal object ReaderHtml {
           if (rect.top < 90 || rect.bottom > window.innerHeight - 110) window.scrollBy({ top: rect.top - window.innerHeight / 3, behavior: 'smooth' });
         };
         window.addEventListener('load', function() { window.scrollTo(0, $startFraction * max()); });
-        var sx = 0, sy = 0, st = 0;
-        document.addEventListener('touchstart', function(e) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now(); }, {passive: true});
+        // A swipe up that starts at the end of the chapter turns to the next one; a swipe down
+        // that starts at the top turns back. The page cannot scroll there, so nothing else moves.
+        var sx = 0, sy = 0, st = 0, atEnd = false, atTop = false;
+        document.addEventListener('touchstart', function(e) {
+          sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now();
+          atEnd = window.scrollY >= max() - 4; atTop = window.scrollY <= 4;
+        }, {passive: true});
         document.addEventListener('touchend', function(e) {
           var dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
-          if (Date.now() - st < 600 && Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) { if (dx < 0) Raven.nextChapter(); else Raven.previousChapter(); }
+          if (Date.now() - st > 700) return;
+          if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) { if (dx < 0) Raven.nextChapter(); else Raven.previousChapter(); }
+          else if (Math.abs(dy) > 90 && Math.abs(dy) > 2 * Math.abs(dx)) {
+            if (dy < 0 && atEnd && window.scrollY >= max() - 4) Raven.nextChapter();
+            else if (dy > 0 && atTop && window.scrollY <= 4) Raven.previousChapter();
+          }
         }, {passive: true});
 
         var timer;
@@ -144,6 +168,7 @@ internal object ReaderHtml {
         flat = ''; map = [];
         var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), node;
         while ((node = walker.nextNode())) {
+          if (node.parentNode && node.parentNode.closest && node.parentNode.closest('#raven-next')) continue;
           var text = node.nodeValue;
           for (var i = 0; i < text.length; i++) {
             var c = text[i];
@@ -173,6 +198,23 @@ internal object ReaderHtml {
         return true;
       };
       window.ravenClearHighlight = function() { if (window.CSS && CSS.highlights) CSS.highlights.delete('raven'); };
+    })();
+  """.trimIndent()
+
+  /** A double tap on a word sends the text from there on, so the audio can start at that sentence. */
+  private val READ_FROM_HERE_SCRIPT = """
+    (function() {
+      document.addEventListener('dblclick', function(e) {
+        var range = document.caretRangeFromPoint && document.caretRangeFromPoint(e.clientX, e.clientY);
+        if (!range || range.startContainer.nodeType !== 3) return;
+        var node = range.startContainer, text = node.nodeValue.slice(range.startOffset);
+        var start = node.nodeValue.slice(0, range.startOffset).search(/\S+$/);
+        if (start >= 0) text = node.nodeValue.slice(start);
+        var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        walker.currentNode = node;
+        while (text.replace(/\s/g, '').length < 60 && (node = walker.nextNode())) text += node.nodeValue;
+        if (Raven.readFromHere(text)) e.preventDefault();
+      });
     })();
   """.trimIndent()
 }

@@ -451,9 +451,9 @@ ffprobe -v error -show_entries stream=index,codec_type,codec_name:stream_tags=ha
 
 These files are in the session scratchpad, not in the repository. They are temporary and a reboot can delete them. Phase 1a will move the fixtures into `core/scanner/src/androidHostTest/resources` with their FFmpeg scripts.
 
-- `/private/tmp/claude-501/-Users-praiseoyegoke-Documents-Incursion-Raven/85cef8de-cf55-4bd8-aee6-68ee1506d3e8/scratchpad/raven_mp4_port.py` (Python port of Raven's MP4 chapter parser)
-- `/private/tmp/claude-501/-Users-praiseoyegoke-Documents-Incursion-Raven/85cef8de-cf55-4bd8-aee6-68ee1506d3e8/scratchpad/mp4dump.py` (box dump: `chpl`, `tref/chap`, `stsc`, `stco`/`co64`)
-- `/private/tmp/claude-501/-Users-praiseoyegoke-Documents-Incursion-Raven/85cef8de-cf55-4bd8-aee6-68ee1506d3e8/scratchpad/fx/` (`nochpl.m4b`, `qt_only.m4b`, `many.m4b`, `none.m4b`, `chap.mp3`, `story.m4b`, `hour.m4b`)
+- `<scratchpad>/raven_mp4_port.py` (Python port of Raven's MP4 chapter parser)
+- `<scratchpad>/mp4dump.py` (box dump: `chpl`, `tref/chap`, `stsc`, `stco`/`co64`)
+- `<scratchpad>/fx/` (`nochpl.m4b`, `qt_only.m4b`, `many.m4b`, `none.m4b`, `chap.mp3`, `story.m4b`, `hour.m4b`)
 
 ## 14. Implementation status (branch `feature/chapters-ebooks-badges`)
 

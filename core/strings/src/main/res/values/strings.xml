@@ -139,7 +139,7 @@
     <string name="storage_bug_title">Permission required</string>
     <string name="storage_bug_subtitle">For certain devices, a system app is missing the necessary permission to access the external storage. This access is essential for Raven to read your audiobooks.</string>
     <string name="storage_bug_button">Grant permission</string>
-    <string name="select_folder_title_onboarding">Add your audiobooks</string>
+    <string name="select_folder_title_onboarding">Add your books</string>
     <string name="select_folder_title_default">Add your books</string>
     <string name="select_folder_type_file">File</string>
     <string name="select_folder_type_folder">Folder</string>
@@ -149,7 +149,7 @@
     <string name="select_folder_pdf_warning">On the next page, untick any book that you do not want in your library.</string>
     <string name="select_folder_subtitle">Would you like to add a single file as a book or a folder?</string>
     <string name="onboarding_welcome_title">Welcome to Raven</string>
-    <string name="onboarding_welcome_subtitle">Your audiobook library. Listen to your books MP3, M4B, and more from local storage.</string>
+    <string name="onboarding_welcome_subtitle">Your audiobooks and e-books in one library. Listen, read, and turn e-books into audiobooks on your phone.</string>
     <string name="onboarding_welcome_get_started">Get Started</string>
     <string name="onboarding_welcome_terms">By continuing, you agree to our\nTerms &amp; Conditions and Privacy policy</string>
     <string name="onboarding.button_next">Next</string>

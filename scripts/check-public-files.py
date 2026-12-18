@@ -10,7 +10,7 @@ from pathlib import PurePosixPath
 
 PATTERNS = {
     "personal absolute path": re.compile(
-        rb"/(?:Users|home)/[A-Za-z0-9_-]+(?:/|\b)|/var/folders/[A-Za-z0-9/]+|[A-Za-z]:\\Users\\[A-Za-z0-9_-]+"
+        rb"/(?:Users|home)/[A-Za-z0-9_-]+(?:/|\b)|/var/folders/[A-Za-z0-9/]+|/private/tmp/[A-Za-z0-9_-]+/-Users-[A-Za-z0-9_-]+|[A-Za-z]:\\Users\\[A-Za-z0-9_-]+"
     ),
     "private key": re.compile(rb"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----"),
     "GitHub token": re.compile(rb"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})\b"),
