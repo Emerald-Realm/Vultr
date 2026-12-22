@@ -88,6 +88,22 @@ final class AppModel {
     }
     #endif
 
+    #if os(macOS)
+    /// Books opened in an older version have a saved chapter but no progress for their cover.
+    private func fillProgress() {
+        for book in books where !book.isAudio {
+            guard let mark = player.marks[book.url.path], !mark.completed, mark.progress == nil,
+                  let index = UserDefaults.standard.object(forKey: "raven.reader." + book.storageID) as? Int else { continue }
+            Task {
+                let chapters = await Task.detached(priority: .utility) { (try? DocumentReader.load(book)) ?? [] }.value
+                guard !chapters.isEmpty, player.marks[book.url.path]?.progress == nil else { return }
+                let pages = book.url.pathExtension.lowercased() == "pdf"
+                player.setProgress(book, Chapter.progress(chapters, index: index, fraction: 0, pages: pages))
+            }
+        }
+    }
+    #endif
+
     func refresh() async {
         scanning = true
         let roots = folders
@@ -108,6 +124,7 @@ final class AppModel {
         books = result
         scanning = false
         #if os(macOS)
+        fillProgress()
         if let active = player.book { await player.info.load(active) }
         if case .details(let item) = page, let refreshed = books.first(where: { $0.id == item.id }) {
             await player.info.load(refreshed)

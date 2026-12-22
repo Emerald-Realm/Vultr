@@ -1,5 +1,7 @@
 import XCTest
 import AVFoundation
+import PDFKit
+import SwiftUI
 import ZIPFoundation
 @testable import Raven
 
@@ -204,5 +206,89 @@ extension ReaderTests {
         XCTAssertEqual(turns, [1])
         try scroll(-40, phase: 2)
         XCTAssertEqual(turns, [1], "One gesture turns one chapter")
+    }
+
+    @MainActor func testReadingPlaceSurvivesReopeningAndLayoutChanges() async throws {
+        let key = "raven.test." + UUID().uuidString
+        defer { UserDefaults.standard.removeObject(forKey: key + ".text") }
+        let text = (0..<200).map { "Paragraph \($0) has enough words to wrap when the window is narrow and the text is large." }.joined(separator: "\n")
+        func top(_ view: ReaderScrollView) -> String {
+            let manager = view.text.layoutManager!, y = view.offset - view.text.textContainerInset.height + 9
+            let glyph = manager.glyphIndex(for: NSPoint(x: 0, y: y), in: view.text.textContainer!)
+            let string = view.text.string as NSString
+            return string.substring(with: string.paragraphRange(for: NSRange(location: manager.characterIndexForGlyph(at: glyph), length: 0)))
+        }
+        let view = reader(text, next: "Two", arrival: .top, key: key)
+        var progress = [Double]()
+        view.onProgress = { progress.append($0) }
+        view.move(to: view.textHeight * 0.6)
+        let place = top(view)
+        // No teardown here: the place must be stored while the reader is still open.
+        try await Task.sleep(for: .seconds(0.7))
+        XCTAssertEqual(try XCTUnwrap(progress.last), view.offset / (view.textHeight - view.contentSize.height), accuracy: 0.001)
+
+        let narrow = ReaderScrollView(chapter: Chapter(title: "One", text: text), nextTitle: "Two", arrival: .saved, positionKey: key)
+        var large = ReadingStyle()
+        large.size = 26
+        narrow.setFrameSize(NSSize(width: 60, height: 40))
+        narrow.apply(large)
+        narrow.setFrameSize(NSSize(width: 640, height: 500))
+        XCTAssertEqual(top(narrow), place)
+        narrow.setFrameSize(NSSize(width: 1300, height: 900))
+        narrow.apply(ReadingStyle())
+        XCTAssertEqual(top(narrow), place)
+        for _ in 0..<3 {
+            narrow.savePosition()
+            let again = reader(text, next: "Two", arrival: .saved, key: key)
+            XCTAssertEqual(top(again), place, "Reopening does not drift")
+        }
+    }
+
+    func testBookProgressWeighsChaptersByLength() {
+        let chapters = [Chapter(title: "A", text: String(repeating: "a", count: 100)), Chapter(title: "B", text: String(repeating: "b", count: 300))]
+        XCTAssertEqual(Chapter.progress(chapters, index: 0, fraction: 0), 0)
+        XCTAssertEqual(Chapter.progress(chapters, index: 1, fraction: 0.5), 0.625, accuracy: 0.0001)
+        XCTAssertEqual(Chapter.progress(chapters, index: 1, fraction: 1), 1)
+        XCTAssertEqual(Chapter.progress(chapters, index: 0, fraction: 0, pages: true), 0.5)
+    }
+
+    @MainActor func testEbookProgressIsKeptWhenTheBookIsOpenedAgain() throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let url = URL(fileURLWithPath: "/sample/Sample.epub")
+        let book = LibraryBook(url: url, root: url.deletingLastPathComponent(), files: [url], isAudio: false)
+        // The format before e-book progress existed.
+        defaults.set(Data(#"{"/sample/Sample.epub":{"track":0,"seconds":0,"duration":0,"completed":false,"updated":0}}"#.utf8), forKey: "raven.positions")
+        let player = BookPlayer(defaults: defaults)
+        XCTAssertNotNil(player.marks[url.path])
+        player.setProgress(book, 0.4)
+        player.markReading(book)
+        XCTAssertEqual(BookPlayer(defaults: defaults).marks[url.path]?.progress, 0.4)
+    }
+
+    @MainActor func testPDFOpensOnTheSavedPageAndReportsPageTurns() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var box = CGRect(x: 0, y: 0, width: 300, height: 400)
+        let pdf = try XCTUnwrap(CGContext(url as CFURL, mediaBox: &box, nil))
+        for _ in 0..<5 { pdf.beginPDFPage(nil); pdf.endPDFPage() }
+        pdf.closePDF()
+        var turns = [Int]()
+        let book = LibraryBook(url: url, root: url.deletingLastPathComponent(), files: [url], isAudio: false)
+        let host = NSHostingView(rootView: PDFPageView(book: book, index: 3) { turns.append($0) })
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 600), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .seconds(0.5))
+        func find(_ view: NSView) -> PDFView? { view as? PDFView ?? view.subviews.lazy.compactMap(find).first }
+        let view = try XCTUnwrap(find(host))
+        XCTAssertEqual(turns, [])
+        XCTAssertEqual(view.currentPage?.label, "4")
+        view.goToNextPage(nil)
+        try await Task.sleep(for: .seconds(0.2))
+        XCTAssertEqual(turns.first, 4)
+        window.close()
     }
 }

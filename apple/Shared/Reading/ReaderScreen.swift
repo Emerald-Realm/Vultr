@@ -49,13 +49,13 @@ struct ReaderScreen: View {
                 Divider()
                 Group {
                     if originalPDF {
-                        PDFPageView(book: book, index: index)
+                        PDFPageView(book: book, index: index) { index = $0 }
                     } else if chapters[index].text.isEmpty {
                         Text("No selectable text on this page.").foregroundStyle(RavenColor.icon)
                     } else {
                         ChapterText(chapter: chapters[index], nextTitle: nextTitle, arrival: arrival, style: style, active: activeLine, page: page,
                                     onSentence: playSentence, turn: { select(index + $0, from: $0 > 0 ? .top : .end) },
-                                    positionKey: key + ".offset.\(index)")
+                                    onProgress: { [index] in saveProgress($0, at: index) }, positionKey: key + ".offset.\(index)")
                             .id(index)
                     }
                 }
@@ -80,6 +80,7 @@ struct ReaderScreen: View {
         .onChange(of: index) { _, next in
             UserDefaults.standard.set(next, forKey: key)
             cues = Narration(book).lines(next)
+            if isPDF { saveProgress(1, at: next) }
         }
         .onChange(of: audio) { _, _ in cues = Narration(book).lines(index) }
         .onChange(of: model.conversion.source) { _, source in
@@ -132,6 +133,12 @@ struct ReaderScreen: View {
         return cues.last { $0.start <= seconds }?.sentence
     }
 
+    private func saveProgress(_ fraction: Double, at chapter: Int) {
+        // A chapter that is leaving the screen must not overwrite the new one.
+        guard chapter == index, !chapters.isEmpty else { return }
+        model.player.setProgress(book, Chapter.progress(chapters, index: index, fraction: fraction, pages: isPDF))
+    }
+
     /// PDF chapters are single pages, so they need no page between them.
     private var nextTitle: String? {
         !isPDF && chapters.indices.contains(index + 1) ? chapters[index + 1].title : nil
@@ -169,7 +176,10 @@ struct ReaderScreen: View {
             guard !result.isEmpty else { throw DocumentError.unreadable }
             index = min(result.count - 1, max(0, requested ?? playingChapter ?? UserDefaults.standard.integer(forKey: key)))
             chapters = result
-            if !shouldConvert { model.player.markReading(book) }
+            if !shouldConvert {
+                model.player.markReading(book)
+                if isPDF { saveProgress(1, at: index) }
+            }
             cues = Narration(book).lines(index)
             originalPDF = isPDF
             converting = shouldConvert && result.contains { !$0.text.isEmpty }
@@ -177,9 +187,21 @@ struct ReaderScreen: View {
     }
 }
 
-private struct PDFPageView: NSViewRepresentable {
+struct PDFPageView: NSViewRepresentable {
     let book: LibraryBook
     let index: Int
+    let turned: (Int) -> Void
+
+    final class Pages: NSObject {
+        var turned: (Int) -> Void = { _ in }
+        @objc func changed(_ note: Notification) {
+            guard let view = note.object as? PDFView, let page = view.currentPage, let index = view.document?.index(for: page) else { return }
+            turned(index)
+        }
+    }
+
+    func makeCoordinator() -> Pages { Pages() }
+
     func makeNSView(context: Context) -> PDFView {
         let view = PDFView()
         let scoped = book.root.startAccessingSecurityScopedResource()
@@ -187,9 +209,14 @@ private struct PDFPageView: NSViewRepresentable {
         view.displayMode = .singlePage
         view.autoScales = true
         view.document = PDFDocument(url: book.url)
+        if let page = view.document?.page(at: index) { view.go(to: page) }
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Pages.changed), name: .PDFViewPageChanged, object: view)
         return view
     }
     func updateNSView(_ view: PDFView, context: Context) {
+        context.coordinator.turned = { next in
+            if next != index { DispatchQueue.main.async { turned(next) } }
+        }
         if let page = view.document?.page(at: index), view.currentPage != page { view.go(to: page) }
     }
 }

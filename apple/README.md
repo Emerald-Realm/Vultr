@@ -31,7 +31,7 @@ On the Mac, Command-1 to Command-4 open the sidebar places, and Command-comma op
 
 Use Command-F to search the selected library, Command-O to add a folder, and Command-R to refresh it. Each top-level audio file is a book. Each subfolder groups its audio files into one book in natural track order. On macOS, e-books open inside Raven. Use Settings → Appearance to pick Default or Minimal mode, a layout, and separate or combined libraries. Drag the sidebar edge to resize it or double-click to reset it.
 
-The Mac reader uses the same Kotlin EPUB chapter assembly and sentence splitting as Android. Choose a chapter from the reader menu. Open Display for paper colors, typography, page turning, spacing and read-along options. A blank page with the next chapter title separates chapters. PDF files offer the original page and a text view.
+The Mac reader uses the same Kotlin EPUB chapter assembly and sentence splitting as Android. Choose a chapter from the reader menu. Open Display for paper colors, typography, page turning, spacing and read-along options. A blank page with the next chapter title separates chapters. Raven saves the line at the top of the page, so a book opens again at the same line. A bar on the cover shows how much of the book you read. PDF files offer the original page and a text view.
 
 Raven follows the EPUB navigation document or the book’s NCX table of contents. When neither points to the reading order, it uses repeated top-level headings within a file and otherwise treats each nonempty file as a section.
 
