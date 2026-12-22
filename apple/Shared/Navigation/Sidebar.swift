@@ -1,79 +1,98 @@
 import SwiftUI
 
-/// The persistent sidebar for Mac, iPad and other wide windows. Library places sit at the top;
-/// Profile and Settings are pinned to the bottom, where the Android app keeps its dock actions.
-///
-/// Both groups are native selection lists that share one binding, so clicks, keyboard arrows
-/// and VoiceOver select exactly the row under the pointer. Search belongs to the top list only.
 struct Sidebar: View {
+    @Environment(AppModel.self) private var model
     @Binding var selection: AppDestination
     @Binding var searchText: String
-
-    private var listSelection: Binding<AppDestination?> {
-        Binding(get: { selection }, set: { if let new = $0 { selection = new } })
-    }
+    @AppStorage(PreferenceKey.libraries) private var libraries = LibraryMode.audio
+    @FocusState private var searching: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            List(selection: listSelection) {
-                Section("Library") {
-                    ForEach(AppDestination.library) { SidebarLabel(destination: $0, selection: selection) }
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 7) {
+                #if os(macOS)
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 34, height: 34)
+                #endif
+                Text("Raven").font(RavenFont.font(20, .bold))
+            }
+            .padding(.leading, 5).padding(.bottom, 14)
+            HStack(spacing: 8) {
+                Button { searching = true } label: { MageIconView(icon: .search, size: 16) }
+                    .accessibilityLabel("Find books")
+                TextField("Search library", text: $searchText, prompt: Text("Search library").foregroundStyle(RavenColor.icon))
+                    .textFieldStyle(.plain).focused($searching).font(RavenFont.font(14))
+                if !searchText.isEmpty {
+                    Button { searchText = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .accessibilityLabel("Clear search")
+                } else {
+                    #if os(macOS)
+                    Text("⌘F").font(RavenFont.font(12)).foregroundStyle(RavenColor.icon)
+                    #endif
                 }
             }
-            .listStyle(.sidebar)
-            .searchable(text: $searchText, placement: .sidebar, prompt: "Search library")
-
-            Divider().padding(.horizontal, 16)
-
-            List(selection: listSelection) {
-                ForEach(AppDestination.account) { SidebarLabel(destination: $0, selection: selection) }
+            #if os(macOS)
+            .task(id: model.searchRequest) {
+                if model.searchRequest > 0 {
+                    await Task.yield()
+                    searching = true
+                }
             }
-            .listStyle(.sidebar)
-            .scrollDisabled(true)
-            .scrollContentBackground(.hidden)
-            .frame(height: SidebarMetrics.accountListHeight)
+            #endif
+            .buttonStyle(.plain)
+            .padding(.horizontal, 10).frame(height: 34)
+            .background(RavenColor.bgMain, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(searching ? RavenColor.primary : RavenColor.borderStrong))
+            Text("Library").font(RavenFont.font(12, .semibold)).foregroundStyle(RavenColor.icon)
+                .padding(.leading, 10).padding(.top, 20).padding(.bottom, 4)
+            ForEach(AppDestination.library.filter { libraries != .together || $0 != .ebooks }) { item in
+                SidebarRow(item: item, selection: $selection, count: count(item), together: libraries == .together)
+            }
+            Spacer()
+            Divider().padding(.vertical, 10)
+            ForEach(AppDestination.account) { item in
+                SidebarRow(item: item, selection: $selection)
+            }
         }
-        .navigationSplitViewColumnWidth(min: 240, ideal: 260, max: 340)
+        .padding(14)
+        .background(RavenColor.bgSecondary.ignoresSafeArea())
+    }
+
+    private func count(_ item: AppDestination) -> Int? {
+        switch item {
+        case .audio: libraries == .together ? model.books.count : model.books.filter(\.isAudio).count
+        case .ebooks: model.books.filter { !$0.isAudio }.count
+        case .folders: model.folders.count
+        default: nil
+        }
     }
 }
 
-/// Sidebar sizes. Icons and labels are 1.4 times the system sidebar size, and rows have
-/// 2.5 times the usual spacing, so the five places read clearly at desktop distance.
-enum SidebarMetrics {
-    static let iconSize: CGFloat = 25
-    static let fontSize: CGFloat = 19.5
-    static let rowPadding: CGFloat = 10
-    #if os(macOS)
-    static let accountListHeight: CGFloat = 128
-    #else
-    static let accountListHeight: CGFloat = 150
-    #endif
-}
-
-private struct SidebarLabel: View {
-    let destination: AppDestination
-    let selection: AppDestination
+private struct SidebarRow: View {
+    let item: AppDestination
+    @Binding var selection: AppDestination
+    var count: Int?
+    var together = false
+    @State private var hover = false
 
     var body: some View {
-        Label {
-            Text(destination.label)
-                .font(RavenFont.font(SidebarMetrics.fontSize, selection == destination ? .medium : .regular))
-        } icon: {
-            MageIconView(icon: destination.icon, active: selection == destination, size: SidebarMetrics.iconSize)
-                .foregroundStyle(RavenColor.primary)
+        let active = selection == item
+        Button { selection = item } label: {
+            HStack(spacing: 10) {
+                MageIconView(icon: item.icon, active: active, size: 19)
+                    .foregroundStyle(active ? RavenColor.primary : RavenColor.icon)
+                Text(together && item == .audio ? "All books" : item.label).font(RavenFont.font(15, active ? .semibold : .medium))
+                Spacer(minLength: 0)
+                if let count, count > 0 {
+                    Text(count.formatted()).font(RavenFont.font(12)).foregroundStyle(RavenColor.icon)
+                }
+            }
+            .padding(.horizontal, 10).frame(height: 38)
+            .background(active ? RavenColor.primary.opacity(0.13) : hover ? RavenColor.bgTertiary : .clear,
+                        in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
         }
-        .labelStyle(SidebarLabelStyle())
-        .padding(.vertical, SidebarMetrics.rowPadding)
-        .tag(destination)
-        .help(destination.label)
-    }
-}
-
-private struct SidebarLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 12) {
-            configuration.icon
-            configuration.title
-        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }

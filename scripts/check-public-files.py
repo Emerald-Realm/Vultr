@@ -5,7 +5,7 @@ import argparse
 import re
 import subprocess
 import sys
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 
 PATTERNS = {
@@ -19,11 +19,27 @@ PATTERNS = {
 }
 
 
+# Ignored by Git. One title, author or other private term per line.
+PRIVATE_TERMS = Path("private/blocked-terms.txt")
+
+
+def private_pattern():
+    if not PRIVATE_TERMS.is_file():
+        return None
+    terms = [re.escape(term.strip().encode()) for term in PRIVATE_TERMS.read_text().splitlines() if term.strip()]
+    return re.compile(b"|".join(terms), re.IGNORECASE) if terms else None
+
+
 def forbidden(name):
     path = PurePosixPath(name)
     parts = path.parts
     return (
         any(part in {"private", "signing", "REMOVE", "artifacts", ".gradle", ".idea", "build", "Knight"} for part in parts)
+        or path.suffix.lower() == ".epub"
+        or (path.suffix.lower() == ".m4b" and "androidHostTest" not in parts)
+        or ("apple" in parts and (
+            path.suffix.lower() in {".m4a", ".pdf"} or path.name.lower().startswith(("screenshot", "screen recording"))
+        ))
         or path.name in {".DS_Store", "local.properties", "keystore.properties", "google-services.json"}
         or (path.name.startswith(".env") and path.name not in {".env.example", ".env.sample"})
         or path.suffix.lower() in {".jks", ".keystore", ".pem", ".p12", ".pfx", ".key", ".apk", ".aab", ".apks", ".hprof", ".log"}
@@ -33,15 +49,22 @@ def forbidden(name):
 
 def check(entries):
     failures = []
+    private = private_pattern()
     for name, data in entries:
+        if private and private.search(name.encode()):
+            failures.append("Private library term in a file name (filename redacted)")
+            continue
         if forbidden(name):
-            failures.append(f"{name}: private/generated file must not be tracked")
+            failures.append("Private/generated file must not be tracked (filename redacted)")
+            continue
         if b"\0" in data[:8192]:
             continue
         for line, value in enumerate(data.splitlines(), 1):
             for label, pattern in PATTERNS.items():
                 if pattern.search(value):
                     failures.append(f"{name}:{line}: {label}")
+            if private and private.search(value):
+                failures.append(f"{name}:{line}: private library term")
     return failures
 
 

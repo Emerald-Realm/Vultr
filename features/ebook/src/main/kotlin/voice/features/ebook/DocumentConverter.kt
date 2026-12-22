@@ -23,12 +23,7 @@ data class DocumentManifest(
   }
 }
 
-@Serializable
-data class ManifestChapter(
-  val title: String,
-  /** Path relative to the document's work directory. */
-  val file: String,
-)
+typealias ManifestChapter = voice.core.data.ebook.ManifestChapter
 
 /**
  * Turns a reflowable document into chapter files for the reader. The original file is only read.
@@ -127,12 +122,13 @@ internal object DocumentConverter {
       } ?: error("EPUB has no container.xml")
       val opfDir = opfPath.substringBeforeLast('/', "")
       val opf = parseOpf(File(root, opfPath).readText())
+      val spine = opf.spine.map { EpubChapters.resolve(opfDir, it) }.filter { File(root, it).isFile }
       val toc = listOfNotNull(opf.navHref, opf.ncxHref).firstNotNullOfOrNull { href ->
         val path = EpubChapters.resolve(opfDir, href)
-        File(root, path).takeIf { it.isFile }?.let { EpubChapters.tocEntries(it.readText(), path) }?.takeIf { it.isNotEmpty() }
+        File(root, path).takeIf { it.isFile }?.let { EpubChapters.tocEntries(it.readText(), path) }
+          ?.takeIf { entries -> entries.any { it.path in spine } }
       }.orEmpty()
       val cleaned = mutableMapOf<String, String>()
-      val spine = opf.spine.map { EpubChapters.resolve(opfDir, it) }.filter { File(root, it).isFile }
       val chapters = EpubChapters.build(
         spine = spine,
         toc = toc,

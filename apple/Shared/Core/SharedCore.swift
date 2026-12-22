@@ -111,3 +111,48 @@ private enum PreviewCore {
     }
 }
 #endif
+
+#if os(macOS)
+extension SharedCore {
+    static func chapters(spine: [String], files: [String: String], tocPaths: [String]) throws -> [Chapter] {
+        #if canImport(RavenShared)
+        return try RavenCore.shared.epubChapters(spine: spine, files: files, tocPaths: tocPaths).map {
+            try Task.checkCancellation()
+            return Chapter(title: $0.title, text: try DocumentReader.bodyText($0.html))
+        }
+        #else
+        throw DocumentError.missingCore
+        #endif
+    }
+
+    static func sentences(_ text: String) -> [String] {
+        #if canImport(RavenShared)
+        RavenCore.shared.sentences(text: text)
+        #else
+        [text]
+        #endif
+    }
+}
+#endif
+
+#if os(macOS)
+extension SharedCore {
+    static let voicePackages: [VoicePackage] = {
+        #if canImport(RavenShared)
+        let profiles = RavenCore.shared.voiceProfiles
+        return RavenCore.shared.voiceModels.map { model in
+            VoicePackage(id: model.id, name: model.name, licence: model.licence,
+                         files: model.files.map {
+                             VoiceFile(path: $0.path, url: $0.url, bytes: $0.sizeBytes, digest: $0.sha256)
+                         },
+                         voices: profiles.filter { $0.modelId == model.id }.map {
+                             LocalVoice(id: $0.key, speaker: $0.voiceId, name: $0.name,
+                                        accent: $0.accent, gender: $0.gender)
+                         })
+        }
+        #else
+        return []
+        #endif
+    }()
+}
+#endif

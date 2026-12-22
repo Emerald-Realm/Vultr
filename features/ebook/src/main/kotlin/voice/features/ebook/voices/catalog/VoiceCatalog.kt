@@ -60,8 +60,18 @@ object VoiceCatalog {
       language = "English",
       licence = "Apache 2.0",
       files = listOf(
-        ModelFile("$HF/gradium/phonon-31m-en/resolve/main/config.json", "config.json", 4_634, null),
-        ModelFile("$HF/gradium/phonon-31m-en/resolve/main/tokenizer.json", "tokenizer.json", 277_967, null),
+        ModelFile(
+          "$HF/gradium/phonon-31m-en/resolve/main/config.json",
+          "config.json",
+          4_634,
+          "b5d0f88353638370d94035b7d73d7d6577c0554d78f8d7ecfd40490aae39ae85",
+        ),
+        ModelFile(
+          "$HF/gradium/phonon-31m-en/resolve/main/tokenizer.json",
+          "tokenizer.json",
+          277_967,
+          "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        ),
         ModelFile(
           "$HF/gradium/phonon-31m-en/resolve/main/model.q8.gguf",
           "model.q8.gguf",

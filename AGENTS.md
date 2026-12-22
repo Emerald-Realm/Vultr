@@ -49,3 +49,7 @@ The project architecture and gradle module structure is defined in [the Architec
   * Write descriptive tests illustrating usage and edge cases.
 * **Continuous Pruning**
   * Remove or update any comments that outlive their usefulness.
+
+## Library privacy
+
+Use generated, synthetic fixtures in an isolated library for development and testing. Never capture a personal library in screenshots or recordings. Keep personal book files, names, covers, paths, excerpts, derived audio and other identifying references out of examples, test data, logs, Git history and issue or PR content. Run the public-file check before publishing.

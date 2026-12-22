@@ -5,22 +5,39 @@ struct SettingsScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @AppStorage(PreferenceKey.theme) private var theme = ThemeChoice.system
-    @AppStorage(PreferenceKey.layout) private var layout = LibraryLayout.grid
+    private var choice = LayoutChoice()
+    @AppStorage(PreferenceKey.libraries) private var libraries = LibraryMode.audio
+    @State private var showingTheme = false
+    @State private var showingMode = false
+    @State private var showingLayout = false
+    @State private var showingImport = false
+    @State private var showingVoices = false
     @AppStorage(PreferenceKey.seekSeconds) private var seekSeconds = 30
     @AppStorage(PreferenceKey.autoRewindSeconds) private var autoRewindSeconds = 2
-    @AppStorage(PreferenceKey.profileName) private var name = "Reader"
     @AppStorage(PreferenceKey.profileBadge) private var selectedBadgeId = ""
 
+    #if os(macOS)
+    private var voiceSummary: String {
+        guard model.voices.runtime.available else { return "Mac voices" }
+        let count = SharedCore.voicePackages.filter { model.voices.installed.contains($0.id) }.flatMap(\.voices).count
+        return count == 0 ? "Download voices" : "\(count) installed"
+    }
+    #endif
+
     var body: some View {
-        let summary = SharedCore.listeningProgress(listenedMs: model.listenedMs, selectedBadgeId: selectedBadgeId.isEmpty ? nil : selectedBadgeId)
+        let summary = SharedCore.listeningProgress(listenedMs: model.player.listenedMs, selectedBadgeId: selectedBadgeId.isEmpty ? nil : selectedBadgeId)
         Page(title: "Settings") {
             VStack(alignment: .leading, spacing: 26) {
-                profileCard(summary)
+                if choice.mode == .minimal { profileCard(summary) }
 
-                section("Appearance", icon: .settings) {
-                    PickerRow(label: "Theme", selection: $theme, options: ThemeChoice.allCases, title: \.label)
+                section("Appearance", icon: .appearance) {
+                    LinkRow(label: "Theme", value: theme.label, symbol: "chevron.right") { showingTheme = true }
                     RowDivider()
-                    PickerRow(label: "Library layout", selection: $layout, options: LibraryLayout.allCases, title: \.label)
+                    LinkRow(label: "Mode", value: choice.mode.rawValue, symbol: "chevron.right") { showingMode = true }
+                    RowDivider()
+                    LinkRow(label: "Layout", value: choice.value.wrappedValue.label, symbol: "chevron.right") { showingLayout = true }
+                    RowDivider()
+                    PickerRow(label: "Libraries", selection: $libraries, options: LibraryMode.allCases, title: \.rawValue)
                 }
 
                 section("Playback", icon: .audio) {
@@ -30,12 +47,14 @@ struct SettingsScreen: View {
                 }
 
                 section("Reading", icon: .ebooks) {
-                    LinkRow(label: "Book import", value: model.folders.isEmpty ? "No folders" : "\(model.folders.count) folders", symbol: "chevron.right") {
-                        model.selection = .folders
-                    }
+                    #if os(macOS)
+                    LinkRow(label: "Voices", value: voiceSummary, symbol: "chevron.right") { showingVoices = true }
+                    RowDivider()
+                    #endif
+                    LinkRow(label: "Book import", symbol: "chevron.right") { showingImport = true }
                 }
 
-                section("Help", icon: .folders) {
+                section("Help", icon: .records) {
                     LinkRow(label: "Report a problem", symbol: "arrow.up.right") { openURL(RavenLinks.reportIssue) }
                     RowDivider()
                     LinkRow(label: "Visit Website", symbol: "arrow.up.right") { openURL(RavenLinks.website) }
@@ -49,36 +68,52 @@ struct SettingsScreen: View {
                     LinkRow(label: "Open-Source License", symbol: "arrow.up.right") { openURL(RavenLinks.licenses) }
                     RowDivider()
                     ValueRow(label: "Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Development")
-                    RowDivider()
-                    ValueRow(label: "Shared core", value: SharedCore.isUsingKotlin ? "Kotlin (RavenShared)" : "Preview build without Kotlin")
                 }
             }
             .padding(.horizontal, PageLayout.gutter)
-            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: 876, alignment: .leading)
         }
+        .sheet(isPresented: $showingTheme) { AppearancePicker(theme: $theme, mode: choice.$mode, choosingTheme: true) }
+        .sheet(isPresented: $showingMode) { AppearancePicker(theme: $theme, mode: choice.$mode, choosingTheme: false) }
+        .sheet(isPresented: $showingLayout) { LayoutPicker() }
+        .sheet(isPresented: $showingImport) { ImportOptions() }
+        #if os(macOS)
+        .sheet(isPresented: $showingVoices) { VoicesPanel() }
+        #endif
     }
 
     private func profileCard(_ summary: ListeningSummary) -> some View {
-        Button {
-            model.selection = .profile
-        } label: {
-            HStack(spacing: 14) {
-                BadgeImage(badge: summary.displayBadge, size: 56)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(name.isEmpty ? "Reader" : name).font(RavenFont.font(17, .semibold)).foregroundStyle(RavenColor.title)
-                    Text("Lvl \(summary.level) Reader").font(RavenFont.font(12)).foregroundStyle(RavenColor.caption)
-                    ProgressView(value: summary.milestoneFraction).tint(RavenColor.primary).frame(maxWidth: 220)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(RavenColor.caption)
+        let completed = model.books.filter { model.player.marks[$0.url.path]?.completed == true }.count
+        return VStack(spacing: 12) {
+            Button { model.selection = .profile } label: {
+                BadgeImage(badge: summary.displayBadge, size: 92)
             }
-            .padding(14)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(RavenColor.bgSecondary))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(RavenColor.borderStrong.opacity(0.6), lineWidth: 0.5))
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .buttonStyle(.plain).accessibilityLabel("Open profile achievements")
+            Label("Lvl \(summary.level) Reader", systemImage: "star.square.fill")
+                .font(RavenFont.font(13, .medium))
+            HStack {
+                Text("Exp")
+                ProgressView(value: min(1, Double(model.player.listenedMs) / 3_600_000_000)).tint(RavenColor.primary)
+                Text("\(summary.level)/1000")
+            }
+            Text(summary.isMaxLevel ? "Maximum level reached" : "\(summary.level) of 1,000 listening hours")
+            HStack(spacing: 12) {
+                statistic("Books Read", value: completed, icon: .ebooks)
+                statistic("Hours Listened", value: Int(model.player.listenedMs / 3_600_000), icon: .audio)
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Open profile")
+        .font(RavenFont.font(14)).foregroundStyle(RavenColor.icon)
+    }
+
+    private func statistic(_ label: String, value: Int, icon: MageIcon) -> some View {
+        Card {
+            HStack {
+                MageIconView(icon: icon, active: true, size: 18).foregroundStyle(RavenColor.primary)
+                Text(label)
+                Spacer()
+                Text(value.formatted()).font(RavenFont.font(18, .semibold)).foregroundStyle(RavenColor.title)
+            }.padding(14)
+        }
     }
 
     private func section<Content: View>(_ title: String, icon: MageIcon, @ViewBuilder content: @escaping () -> Content) -> some View {
@@ -111,17 +146,15 @@ private struct PickerRow<Value: Hashable>: View {
     }
 
     var body: some View {
-        HStack {
-            Text(label).font(RavenFont.font(14)).foregroundStyle(RavenColor.title)
-            Spacer()
+        Menu {
             Picker(label, selection: $selection) {
                 ForEach(options, id: \.self) { Text(title($0)).tag($0) }
-            }
-            .labelsHidden()
-            .fixedSize()
+            }.pickerStyle(.inline).labelsHidden()
+        } label: {
+            SettingLabel(label: label, value: title(selection), symbol: "chevron.up.chevron.down")
         }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 46)
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .accessibilityLabel(label).accessibilityValue(title(selection))
     }
 }
 
@@ -133,17 +166,33 @@ private struct LinkRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack {
-                Text(label).font(RavenFont.font(14)).foregroundStyle(RavenColor.title)
-                Spacer()
-                if let value { Text(value).font(RavenFont.font(13)).foregroundStyle(RavenColor.caption) }
-                Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(RavenColor.caption)
+            SettingLabel(label: label, value: value, symbol: symbol)
+        }.buttonStyle(.plain)
+    }
+}
+
+private struct SettingLabel: View {
+    let label: String
+    let value: String?
+    let symbol: String
+    @State private var hovering = false
+
+    var body: some View {
+        HStack {
+            Text(label).font(RavenFont.font(15)).foregroundStyle(RavenColor.title)
+            Spacer()
+            HStack(spacing: 9) {
+                if let value { Text(value).font(RavenFont.font(14, .medium)) }
+                Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
             }
-            .padding(.horizontal, 16)
-            .frame(minHeight: 46)
-            .contentShape(Rectangle())
+            .foregroundStyle(hovering ? RavenColor.primary : RavenColor.subTitle)
+            .padding(.horizontal, 11).frame(minHeight: 34)
+            .background(value == nil ? .clear : RavenColor.bgTertiary, in: RoundedRectangle(cornerRadius: 8))
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .frame(minHeight: 52)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
     }
 }
 
@@ -153,11 +202,11 @@ private struct ValueRow: View {
 
     var body: some View {
         HStack {
-            Text(label).font(RavenFont.font(14)).foregroundStyle(RavenColor.title)
+            Text(label).font(RavenFont.font(15)).foregroundStyle(RavenColor.title)
             Spacer()
-            Text(value).font(RavenFont.font(13)).foregroundStyle(RavenColor.caption).textSelection(.enabled)
+            Text(value).font(RavenFont.font(14)).foregroundStyle(RavenColor.icon).textSelection(.enabled)
         }
         .padding(.horizontal, 16)
-        .frame(minHeight: 46)
+        .frame(minHeight: 52)
     }
 }

@@ -14,8 +14,6 @@ internal data class SpokenSentence(
  */
 internal object ReadAlong {
 
-  private val sentenceEnd = Regex("[^.!?…\\n]+(?:[.!?…]+[\"'”’)\\]]*)?\\s*|\\n")
-
   fun sentences(segments: List<SpokenSegment>): List<SpokenSentence> = segments.flatMap { segment ->
     val pieces = split(segment.text)
     val weights = pieces.map { weight(it).coerceAtLeast(1) }
@@ -30,19 +28,7 @@ internal object ReadAlong {
     }
   }
 
-  /** Sentences of [text], with a stray closing quote or a very short piece joined to its neighbor. */
-  fun split(text: String): List<String> {
-    val raw = sentenceEnd.findAll(text).map { it.value.trim() }.filter { it.isNotEmpty() }.toList()
-    val result = mutableListOf<String>()
-    raw.forEach { piece ->
-      if (result.isNotEmpty() && piece.count { it.isLetterOrDigit() } < 3) {
-        result[result.lastIndex] = result.last() + " " + piece
-      } else {
-        result += piece
-      }
-    }
-    return result.ifEmpty { listOf(text.trim()).filter { it.isNotEmpty() } }
-  }
+  fun split(text: String): List<String> = voice.core.data.ebook.ReadingSentences.split(text)
 
   fun indexAt(
     sentences: List<SpokenSentence>,

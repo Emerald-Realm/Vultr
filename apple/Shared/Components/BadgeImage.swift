@@ -5,6 +5,7 @@ struct BadgeImage: View {
     let badge: ListeningSummary.Badge
     var withHours = false
     var size: CGFloat = 96
+    var fullColor = false
 
     var body: some View {
         Group {
@@ -15,23 +16,31 @@ struct BadgeImage: View {
             }
         }
         .frame(width: size, height: size)
-        .saturation(badge.earned ? 1 : 0)
-        .opacity(badge.earned ? 1 : 0.5)
+        .saturation(fullColor || badge.earned ? 1 : 0)
+        .opacity(fullColor || badge.earned ? 1 : 0.5)
         .accessibilityLabel(withHours ? "\(badge.title), \(badge.hours) hours" : badge.title)
     }
 
     static func color(_ badge: ListeningSummary.Badge) -> Color {
-        switch badge.index % 3 {
+        accent(badge.index)
+    }
+
+    static func accent(_ index: Int) -> Color {
+        switch index % 3 {
         case 0: Color(red: 0xD5 / 255, green: 0x46 / 255, blue: 0xA4 / 255)
         case 1: Color(red: 0x16 / 255, green: 0x8C / 255, blue: 0xC3 / 255)
         default: Color(red: 0xF5 / 255, green: 0xA0 / 255, blue: 0x19 / 255)
         }
     }
 
-    private static func image(index: Int, withHours: Bool) -> Image? {
+    static func url(index: Int, withHours: Bool) -> URL? {
         let name = "badge_\(index)_\(withHours ? "hours" : "plain")"
-        guard let url = RavenResources.bundle.url(forResource: name, withExtension: "png", subdirectory: "Badges")
-            ?? RavenResources.bundle.url(forResource: name, withExtension: "png") else { return nil }
+        return RavenResources.bundle.url(forResource: name, withExtension: "png", subdirectory: "Badges")
+            ?? RavenResources.bundle.url(forResource: name, withExtension: "png")
+    }
+
+    private static func image(index: Int, withHours: Bool) -> Image? {
+        guard let url = url(index: index, withHours: withHours) else { return nil }
         #if os(macOS)
         return NSImage(contentsOf: url).map(Image.init(nsImage:))
         #else
