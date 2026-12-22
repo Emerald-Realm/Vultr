@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A scrolling page with a large title in the content, like the App Store and Music apps.
+/// Keep the title and page actions visible while scrolling.
 /// The window title bar stays transparent, so it shares the page colour instead of a grey band.
 struct Page<Trailing: View, Content: View>: View {
     let title: String
@@ -9,30 +9,32 @@ struct Page<Trailing: View, Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .center) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title)
-                            .font(RavenFont.font(28, .bold))
-                            .foregroundStyle(RavenColor.title)
-                            .accessibilityAddTraits(.isHeader)
-                        if let subtitle {
-                            Text(subtitle).font(RavenFont.font(13)).foregroundStyle(RavenColor.caption)
-                        }
+        VStack(spacing: 0) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(RavenFont.font(26, .bold))
+                        .foregroundStyle(RavenColor.title)
+                        .accessibilityAddTraits(.isHeader)
+                    if let subtitle {
+                        Text(subtitle).font(RavenFont.font(13)).foregroundStyle(RavenColor.icon)
                     }
-                    Spacer(minLength: 12)
-                    trailing()
                 }
-                .padding(.horizontal, Page.gutter)
-                .padding(.top, 6)
-                .padding(.bottom, 18)
-                content()
+                Spacer(minLength: 12)
+                trailing()
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 90)
+            .padding(.horizontal, PageLayout.gutter)
+            .padding(.vertical, 16)
+            Divider()
+            GeometryReader { area in
+                ScrollView {
+                    content()
+                        .frame(maxWidth: .infinity, minHeight: max(0, area.size.height - 48), alignment: .topLeading)
+                        .padding(.vertical, 24)
+                }
+                .scrollContentBackground(.hidden)
+            }
         }
-        .scrollContentBackground(.hidden)
     }
 }
 
@@ -46,9 +48,6 @@ enum PageLayout {
     static let gutter: CGFloat = 28
 }
 
-extension Page {
-    static var gutter: CGFloat { PageLayout.gutter }
-}
 
 /// A grouped block of rows, styled like Raven's Android settings sections.
 struct Card<Content: View>: View {
@@ -67,8 +66,8 @@ struct SectionTitle: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if let icon { MageIconView(icon: icon, active: true, size: 14).foregroundStyle(RavenColor.primary) }
-            Text(text).font(RavenFont.font(13, .semibold)).foregroundStyle(RavenColor.subTitle)
+            if let icon { MageIconView(icon: icon, active: true, size: 17).foregroundStyle(RavenColor.primary) }
+            Text(text).font(RavenFont.font(15, .semibold)).foregroundStyle(RavenColor.subTitle)
         }
         .padding(.horizontal, 4)
         .padding(.bottom, 8)
@@ -100,15 +99,13 @@ struct AddFolderButton: View {
         Button {
             model.isImportingFolder = true
         } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(RavenColor.title)
-                .frame(width: 34, height: 34)
-                .background(Circle().fill(RavenColor.bgStyle))
-                .contentShape(Circle())
+            ViewThatFits {
+                Label("Add books", systemImage: "plus").fixedSize()
+                Image(systemName: "plus")
+            }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RavenButton(primary: true))
         .help("Add book folder (⌘O)")
-        .accessibilityLabel("Add book folder")
+        .accessibilityLabel("Add books")
     }
 }

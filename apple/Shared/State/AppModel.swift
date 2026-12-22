@@ -1,3 +1,8 @@
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 import Foundation
 import Observation
 
@@ -6,32 +11,155 @@ import Observation
 @Observable
 final class AppModel {
     var selection: AppDestination {
-        didSet { UserDefaults.standard.set(selection.rawValue, forKey: Keys.selection) }
+        didSet {
+            #if os(macOS)
+            returnToLibrary()
+            #endif
+            if selection == .audio || selection == .ebooks { UserDefaults.standard.set(selection.rawValue, forKey: Keys.selection) }
+        }
     }
 
     private(set) var folders: [BookFolder] = []
     var isImportingFolder = false
     var searchText = ""
 
-    /// Listening time recorded on this device. Playback on Apple platforms is not built yet,
-    /// so this stays zero until AVFoundation playback records sessions.
-    var listenedMs: Int64 = 0
+    private(set) var books: [LibraryBook] = []
+    private(set) var scanning = true
+    let player = BookPlayer()
+    var errorMessage: String?
+    #if os(macOS)
+    enum Page: Equatable {
+        case details(LibraryBook)
+        case reader(LibraryBook)
+        case playing
+    }
+
+    private(set) var pages = [Page]()
+    var page: Page? { pages.last }
+    var initialChapter: Int?
+    var bookmarkDraft: ListeningPoint?
+    var searchRequest = 0
+    var sidebarVisible = UserDefaults.standard.object(forKey: "raven.sidebarVisible") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(sidebarVisible, forKey: "raven.sidebarVisible") }
+    }
+
+    func returnToLibrary() {
+        pages.removeAll()
+        initialChapter = nil
+        showConversion = false
+    }
+
+    func back() { _ = pages.popLast() }
+
+    func show(_ next: Page) {
+        if let index = pages.lastIndex(of: next) {
+            pages.removeSubrange((index + 1)...)
+        } else {
+            pages.append(next)
+        }
+    }
+
+    func dismissPlayer() { pages.removeAll { $0 == .playing } }
+
+    func read(_ book: LibraryBook, chapter: Int? = nil, convert: Bool = false) {
+        initialChapter = chapter
+        showConversion = convert
+        show(.reader(book))
+    }
+
+    func listen(_ book: LibraryBook, chapter: AudioChapter? = nil) {
+        if let chapter {
+            player.play(book, track: chapter.track, at: chapter.start)
+        } else if player.book != book || !player.playing {
+            player.toggle(book)
+        }
+        if player.book == book { show(.playing) }
+    }
+
+    var showConversion = false
+    let conversion = Conversion()
+    let voices = VoiceStore()
+
+    func updateNarration(for source: LibraryBook) {
+        guard books.contains(source), let audio = Narration(source).audiobook(for: source) else { return }
+        books.removeAll { $0.url == audio.url }
+        books.append(audio)
+        books.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+    #endif
+
+    func refresh() async {
+        scanning = true
+        let roots = folders
+        let formats = UserDefaults.standard.object(forKey: PreferenceKey.formats) as? Int ?? ImportFormat.all
+        let scan = Task.detached(priority: .userInitiated) { LibraryBook.scan(roots, formats: formats) }
+        let result = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
+        guard !Task.isCancelled, roots == folders else { return }
+        #if os(macOS)
+        player.info.invalidate()
+        player.restoreMiniPlayer(from: result)
+        pages.removeAll {
+            switch $0 {
+            case .details(let item), .reader(let item): !result.contains { $0.id == item.id }
+            case .playing: player.book == nil
+            }
+        }
+        #endif
+        books = result
+        scanning = false
+        #if os(macOS)
+        if let active = player.book { await player.info.load(active) }
+        if case .details(let item) = page, let refreshed = books.first(where: { $0.id == item.id }) {
+            await player.info.load(refreshed)
+        }
+        #endif
+    }
+
+    func title(_ book: LibraryBook) -> String {
+        #if os(macOS)
+        player.info[book].fields.title
+        #else
+        book.title
+        #endif
+    }
+
+    func open(_ book: LibraryBook) {
+        #if os(macOS)
+        show(.details(book))
+        #else
+        if book.isAudio {
+            player.toggle(book)
+        } else {
+            Task {
+                let scoped = book.root.startAccessingSecurityScopedResource()
+                defer { if scoped { book.root.stopAccessingSecurityScopedResource() } }
+                if !(await UIApplication.shared.open(book.url)) { errorMessage = "No reader could open this file." }
+            }
+        }
+        #endif
+    }
 
     init() {
+        LibraryLayout.migrate(in: .standard)
         let stored = UserDefaults.standard.string(forKey: Keys.selection)
-        selection = stored.flatMap(AppDestination.init(rawValue:)) ?? .audio
+        let mode = UserDefaults.standard.string(forKey: PreferenceKey.libraries).flatMap(LibraryMode.init) ?? .audio
+        selection = mode == .ebooks || (mode == .remember && stored == AppDestination.ebooks.rawValue) ? .ebooks : .audio
         folders = BookFolder.loadAll()
     }
 
     func addFolders(_ urls: [URL]) {
         for url in urls where !folders.contains(where: { $0.url == url }) {
-            guard let folder = BookFolder(url: url) else { continue }
+            guard let folder = BookFolder(url: url) else {
+                errorMessage = "Couldn’t access \(url.lastPathComponent). Choose the folder again."
+                continue
+            }
             folders.append(folder)
         }
         BookFolder.saveAll(folders)
     }
 
     func removeFolder(_ folder: BookFolder) {
+        if player.book?.root == folder.url { player.close() }
         folders.removeAll { $0.id == folder.id }
         BookFolder.saveAll(folders)
     }
@@ -48,13 +176,6 @@ struct BookFolder: Identifiable, Hashable {
     let bookmark: Data
 
     var name: String { url.lastPathComponent }
-
-    var audioFileCount: Int {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let files = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil) else { return 0 }
-        return files.compactMap { $0 as? URL }.filter(SharedCore.isAudioFile).count
-    }
 
     init?(url: URL, id: UUID = UUID()) {
         let scoped = url.startAccessingSecurityScopedResource()
@@ -96,7 +217,7 @@ struct BookFolder: Identifiable, Hashable {
     private static let storeKey = "raven.folders"
 
     #if os(macOS)
-    private static let bookmarkOptions: URL.BookmarkCreationOptions = [.withSecurityScope]
+    private static let bookmarkOptions: URL.BookmarkCreationOptions = [.withSecurityScope, .securityScopeAllowOnlyReadAccess]
     private static let resolveOptions: URL.BookmarkResolutionOptions = [.withSecurityScope]
     #else
     private static let bookmarkOptions: URL.BookmarkCreationOptions = []

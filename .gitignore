@@ -84,3 +84,11 @@ apple/*.xcodeproj/
 DerivedData/
 xcuserdata/
 *.xcuserstate
+
+# Local reader and conversion data
+*.epub
+*.m4b
+apple/**/*.m4a
+apple/**/*.pdf
+apple/**/[Ss]creenshot*
+apple/**/[Ss]creen [Rr]ecording*

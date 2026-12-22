@@ -4,10 +4,74 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import javax.xml.parsers.DocumentBuilderFactory
 
 class EpubChaptersTest {
 
   private fun page(body: String) = "<html><head><title>Book</title></head><body class=\"c\">$body</body></html>"
+
+  private fun readChapters(files: Map<String, String>, toc: List<TocEntry>): List<Pair<String, String>> {
+    val written = mutableMapOf<String, String>()
+    val chapters = EpubChapters.build(files.keys.toList(), toc, files::getValue) { path, html -> written[path] = html }
+    val parser = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+    return chapters.map { chapter ->
+      val html = written[chapter.file] ?: files.getValue(chapter.file)
+      val body = parser.parse(html.byteInputStream()).getElementsByTagName("body").item(0)
+      chapter.title to body.textContent.trim()
+    }
+  }
+
+  @Test
+  fun `splitting nested containers preserves valid XHTML and the exact reading order`() {
+    val files = mapOf(
+      "a" to page("<div class='outer'><section title='a > b'><p>Before</p><p id='one'>One</p><p>More</p></section></div>"),
+      "b" to page("<div>Continued<!-- <i id='two'> --><span data-id='two'>.</span><p><a name='two'/>Two</p></div>"),
+    )
+    val toc = listOf(TocEntry("First", "a", "one"), TocEntry("Second", "b", "two"))
+    assertEquals(listOf("Opening" to "Before", "First" to "OneMoreContinued.", "Second" to "Two"), readChapters(files, toc))
+  }
+
+  @Test
+  fun `broken or duplicate anchors cannot take over a valid chapter or create a blank opening`() {
+    val files = mapOf(
+      "cover" to page("<div><img src='cover.png'/></div>"),
+      "text" to page("<div><p id='one'>A</p><p id='two'>B</p></div>"),
+    )
+    val toc = listOf(
+      TocEntry("Missing", "text", "gone"), TocEntry("Second", "text", "two"),
+      TocEntry("First", "text", "one"), TocEntry("Duplicate", "text", "one"),
+    )
+    assertEquals(listOf("First" to "A", "Second" to "B"), readChapters(files, toc))
+  }
+
+  @Test
+  fun `page lists and landmarks never become chapters`() {
+    val ncx = """
+      <ncx><navMap><navPoint><navLabel><text>One</text></navLabel><content src='book#a'/></navPoint></navMap>
+      <pageList><pageTarget><navLabel><text>2</text></navLabel><content src='book#p2'/></pageTarget></pageList></ncx>
+    """
+    assertEquals(listOf(TocEntry("One", "book", "a")), EpubChapters.tocEntries(ncx, "toc.ncx"))
+    val nav = "<nav epub:type='landmarks'><a href='book'>Start</a></nav><nav epub:type='page-list'><a href='book#p2'>2</a></nav>"
+    assertTrue(EpubChapters.tocEntries(nav, "nav.xhtml").isEmpty())
+  }
+
+  @Test
+  fun `namespaced navigation resolves fragments XML escapes and relative paths`() {
+    val nav = """
+      <x:nav epub:type="toc"><x:a href="#start">Start</x:a>
+      <x:a href="../a&amp;b.xhtml#part%202"><x:span>Second</x:span> part</x:a></x:nav>
+    """
+    assertEquals(
+      listOf(TocEntry("Start", "OPS/Nav/index.xhtml", "start"), TocEntry("Second part", "OPS/a&b.xhtml", "part 2")),
+      EpubChapters.tocEntries(nav, "OPS/Nav/index.xhtml"),
+    )
+  }
+
+  @Test
+  fun `repeated top level headings split a single file when navigation is absent`() {
+    val files = mapOf("text" to page("<div><h1>One</h1><p>A</p><h2>Note</h2><p>B</p><h1>Two</h1><p>C</p></div>"))
+    assertEquals(listOf("One" to "OneANoteB", "Two" to "TwoC"), readChapters(files, emptyList()))
+  }
 
   @Test
   fun `chapters follow the table of contents, not the file list`() {

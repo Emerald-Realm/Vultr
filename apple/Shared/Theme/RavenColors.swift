@@ -14,6 +14,7 @@ enum RavenColor {
     static let subTitle = dynamic(0x3D3D3D, 0xD4D4D4)
     static let caption = dynamic(0x949494, 0x8A8A8A)
     static let icon = dynamic(0x696969, 0xB0B0B0)
+    static let modal = dynamic(0xFFFFFF, 0x1A1B1E)
     static let bgMain = dynamic(0xFFFFFF, 0x00030A)
     static let bgSecondary = dynamic(0xF9FAFB, 0x18191C)
     static let bgTertiary = dynamic(0xEDEFF3, 0x222427)
@@ -21,6 +22,7 @@ enum RavenColor {
     static let borderStrong = dynamic(0xDBE0E6, 0x3A3F47)
     static let borderMild = dynamic(0xF9FAFB, 0x222427)
     static let primary = dynamic(0x457CFA, 0x4C81FA)
+    static let coverHighlight = dynamic(0x79A3FC, 0x88ADFC)
     static let primaryFaint = dynamic(0xF6F8FF, 0x00114D)
 
     private static func dynamic(_ light: UInt32, _ dark: UInt32) -> Color {

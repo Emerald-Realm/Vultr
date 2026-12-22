@@ -6,94 +6,98 @@ struct ProfileScreen: View {
     @Environment(AppModel.self) private var model
     @AppStorage(PreferenceKey.profileName) private var name = "Reader"
     @AppStorage(PreferenceKey.profileBadge) private var selectedBadgeId = ""
-    @State private var bookCount = 0
+    @State private var inspecting: ListeningSummary.Badge?
+    @State private var sharing = false
+    private var bookCount: Int { model.books.count }
 
     private var summary: ListeningSummary {
-        SharedCore.listeningProgress(listenedMs: model.listenedMs, selectedBadgeId: selectedBadgeId.isEmpty ? nil : selectedBadgeId)
+        SharedCore.listeningProgress(listenedMs: model.player.listenedMs, selectedBadgeId: selectedBadgeId.isEmpty ? nil : selectedBadgeId)
     }
 
     var body: some View {
         let summary = summary
         Page(title: "Profile") {
+            Button { sharing = true } label: { Label("Share", systemImage: "square.and.arrow.up") }
+                .buttonStyle(RavenButton(compact: true)).help("Share or save listening statistics")
+        } content: {
             VStack(alignment: .leading, spacing: 28) {
                 header(summary)
                 stats(summary)
                 badges(summary)
             }
             .padding(.horizontal, PageLayout.gutter)
-            .frame(maxWidth: 900, alignment: .leading)
+            .frame(maxWidth: 900)
+            .frame(maxWidth: .infinity)
         }
-        .task(id: model.folders) {
-            let folders = model.folders
-            bookCount = await Task.detached { LibraryBook.scan(folders).count }.value
+        .sheet(item: $inspecting) { badge in
+            BadgeDetails(position: badge.index, selected: $selectedBadgeId)
+        }
+        .sheet(isPresented: $sharing) {
+            ListeningShareSheet(summary: summary, time: model.player.listenedMs,
+                                finished: model.player.marks.values.filter(\.completed).count)
         }
     }
 
     private func header(_ summary: ListeningSummary) -> some View {
-        HStack(alignment: .center, spacing: 22) {
-            BadgeImage(badge: summary.displayBadge, size: 104)
-            VStack(alignment: .leading, spacing: 8) {
-                TextField("Your name", text: $name)
-                    .textFieldStyle(.plain)
-                    .font(RavenFont.font(24, .semibold))
-                    .foregroundStyle(RavenColor.title)
-                    .frame(maxWidth: 320)
-                    .accessibilityLabel("Display name")
-                Text(summary.displayBadge.earned ? summary.displayBadge.title : "Your listening journey starts here")
-                    .font(RavenFont.font(14, .medium))
-                    .foregroundStyle(summary.displayBadge.earned ? BadgeImage.color(summary.displayBadge) : RavenColor.caption)
-                Text("Lvl \(summary.level) Reader")
-                    .font(RavenFont.font(12))
-                    .foregroundStyle(RavenColor.caption)
-                VStack(alignment: .leading, spacing: 4) {
-                    ProgressView(value: summary.milestoneFraction)
-                        .tint(RavenColor.primary)
-                        .frame(maxWidth: 320)
-                    Text(summary.isMaxLevel ? "Maximum level reached" : "\(summary.level) of \(summary.nextMilestoneHours) \(summary.nextMilestoneHours == 1 ? "hour" : "hours") to the next badge")
-                        .font(RavenFont.font(11))
-                        .foregroundStyle(RavenColor.caption)
-                }
-            }
+        VStack(spacing: 8) {
+            Button { inspecting = summary.displayBadge } label: {
+                BadgeImage(badge: summary.displayBadge, size: 126)
+            }.buttonStyle(.plain).help("View badges")
+            TextField("Reader", text: $name)
+                .textFieldStyle(.plain)
+                .font(RavenFont.font(21, .semibold))
+                .foregroundStyle(RavenColor.title)
+                .multilineTextAlignment(.center)
+                .accessibilityLabel("Display name")
+            Text("Level \(summary.level)").font(RavenFont.font(14, .medium))
+            ProgressView(value: summary.milestoneFraction)
+                .tint(RavenColor.primary).padding(.top, 4)
+                .accessibilityLabel("Progress to next badge")
+            Text(summary.isMaxLevel ? "Maximum level reached" : "\(summary.level) of \(summary.nextMilestoneHours) \(summary.nextMilestoneHours == 1 ? "hour" : "hours") to the next badge")
+                .font(RavenFont.font(13))
         }
+        .foregroundStyle(RavenColor.icon)
+        .frame(maxWidth: 320)
+        .frame(maxWidth: .infinity)
     }
 
     private func stats(_ summary: ListeningSummary) -> some View {
-        let hours = Double(model.listenedMs) / 3_600_000
+        let time = Duration.milliseconds(model.player.listenedMs).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
         return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) { statCards(summary, hours: hours) }
-            VStack(spacing: 14) { statCards(summary, hours: hours) }
+            HStack(spacing: 14) { statCards(summary, time: time) }
+            VStack(spacing: 14) { statCards(summary, time: time) }
         }
     }
 
     @ViewBuilder
-    private func statCards(_ summary: ListeningSummary, hours: Double) -> some View {
-        StatCard(label: "Hours Listened", value: hours.formatted(.number.precision(.fractionLength(0...1))))
-        StatCard(label: "Books in Library", value: "\(bookCount)")
-        StatCard(label: "Badges Earned", value: "\(summary.badges.filter(\.earned).count) of \(summary.badges.count)")
+    private func statCards(_ summary: ListeningSummary, time: String) -> some View {
+        StatCard(label: "Listening time", value: time)
+        StatCard(label: "Books in library", value: "\(bookCount)")
+        StatCard(label: "Badges earned", value: "\(summary.badges.filter(\.earned).count) of \(summary.badges.count)")
     }
 
     private func badges(_ summary: ListeningSummary) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             SectionTitle(text: "Badges", icon: .profile)
-            Text("Earn a badge at each listening milestone. Choose an earned badge to show it on your profile.")
+            Text("Select a badge to see your progress or choose it for your profile.")
                 .font(RavenFont.font(12))
-                .foregroundStyle(RavenColor.caption)
+                .foregroundStyle(RavenColor.icon)
                 .padding(.horizontal, 4)
                 .padding(.bottom, 14)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 112, maximum: 140), spacing: 16)], spacing: 18) {
                 ForEach(summary.badges) { badge in
                     Button {
-                        selectedBadgeId = badge.id
+                        inspecting = badge
                     } label: {
                         VStack(spacing: 6) {
-                            BadgeImage(badge: badge, withHours: true, size: 84)
+                            BadgeImage(badge: badge, size: 72).accessibilityHidden(true)
                             Text(badge.title)
                                 .font(RavenFont.font(12, .medium))
-                                .foregroundStyle(badge.earned ? RavenColor.title : RavenColor.caption)
+                                .foregroundStyle(badge.earned ? RavenColor.title : RavenColor.icon)
                                 .lineLimit(1)
                             Text("\(badge.hours) h")
-                                .font(RavenFont.font(11))
-                                .foregroundStyle(RavenColor.caption)
+                                .font(RavenFont.font(12))
+                                .foregroundStyle(RavenColor.icon)
                         }
                         .padding(.vertical, 10)
                         .frame(maxWidth: .infinity)
@@ -104,8 +108,8 @@ struct ProfileScreen: View {
                         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     .buttonStyle(.plain)
-                    .disabled(!badge.earned)
-                    .help(badge.earned ? "Show \(badge.title) on your profile" : "Unlocks at \(badge.hours) listening hours")
+                    .accessibilityValue(badge.earned ? "Earned" : "Locked")
+                    .help("View \(badge.title)")
                 }
             }
         }
@@ -118,8 +122,8 @@ private struct StatCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(RavenFont.font(12)).foregroundStyle(RavenColor.caption)
-            Text(value).font(RavenFont.font(28, .medium)).foregroundStyle(RavenColor.title)
+            Text(label).font(RavenFont.font(12)).foregroundStyle(RavenColor.icon)
+            Text(value).font(RavenFont.font(24, .semibold)).foregroundStyle(RavenColor.title)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)

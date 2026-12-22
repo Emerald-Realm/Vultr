@@ -13,6 +13,10 @@ kotlin {
       isStatic = true
     }
   }
+  // The platform runtimes share the same model checksums, speaker IDs and voice descriptions.
+  sourceSets.getByName("commonMain").kotlin.srcDir(
+    "../features/ebook/src/main/kotlin/voice/features/ebook/voices/catalog",
+  )
   sourceSets.getByName("commonMain").dependencies {
     implementation(projects.core.common)
     implementation(projects.core.data.api)

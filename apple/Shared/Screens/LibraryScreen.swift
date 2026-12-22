@@ -1,160 +1,232 @@
 import SwiftUI
 
-/// The audiobook and e-book libraries. The grid adapts its column count to the window width.
+enum Shelf: String, CaseIterable {
+    case all = "All"
+    case current = "Current"
+    case new = "Not started"
+    case completed = "Completed"
+
+    static func status(_ mark: Bookmark?) -> Shelf {
+        guard let mark else { return .new }
+        return mark.completed ? .completed : .current
+    }
+}
+
 struct LibraryScreen: View {
     enum Kind { case audio, ebooks }
-
     let kind: Kind
     @Environment(AppModel.self) private var model
-    @AppStorage(PreferenceKey.layout) private var layout = LibraryLayout.grid
-    @State private var books: [LibraryBook] = []
-
-    private var title: String { kind == .audio ? "Audio" : "E-books" }
-
-    private var visibleBooks: [LibraryBook] {
-        let query = model.searchText.trimmingCharacters(in: .whitespaces)
-        guard !query.isEmpty else { return books }
-        return books.filter { $0.title.localizedCaseInsensitiveContains(query) }
-    }
+    private var choice = LayoutChoice()
+    private var layout: LibraryLayout { choice.value.wrappedValue }
+    @AppStorage(PreferenceKey.libraries) private var libraries = LibraryMode.audio
+    @State private var width: CGFloat = 0
+    @State private var shelf = Shelf.all
+    @AppStorage(PreferenceKey.sort) private var sort = LibrarySort.title
 
     var body: some View {
-        Page(title: title, subtitle: subtitle) {
-            HStack(spacing: 12) {
-            if kind == .audio, !books.isEmpty {
-                Picker("Layout", selection: $layout) {
-                    Image(systemName: "square.grid.2x2").tag(LibraryLayout.grid).accessibilityLabel("Grid")
-                    Image(systemName: "list.bullet").tag(LibraryLayout.list).accessibilityLabel("List")
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .help("Library layout")
-            }
-            if kind == .audio { AddFolderButton() }
-            }
+        let audio = kind == .audio && libraries != .together
+        let books = model.books.filter { libraries == .together || $0.isAudio == audio }
+        let query = model.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let marks = model.player.marks
+        let matches = books.filter {
+            (shelf == .all || shelf == Shelf.status(marks[$0.url.path])) &&
+            (query.isEmpty || model.title($0).localizedStandardContains(query))
+        }
+        let visible: [LibraryBook] = switch sort {
+        case .title: matches.sorted { model.title($0).localizedStandardCompare(model.title($1)) == .orderedAscending }
+        case .reverse: matches.sorted { model.title($0).localizedStandardCompare(model.title($1)) == .orderedDescending }
+        case .added: matches.sorted { $0.added > $1.added }
+        case .recent: matches.sorted {
+            (marks[$0.url.path]?.updated ?? .distantPast) > (marks[$1.url.path]?.updated ?? .distantPast)
+        }
+        }
+        let columns = layout.columnCount(width: width, preferred: choice.columns)
+
+        Page(title: libraries == .together ? "All books" : audio ? "Audio" : "E-books") {
+            if !books.isEmpty { AddFolderButton() }
         } content: {
-            content
-        }
-        .task(id: model.folders) {
-            guard kind == .audio else { return }
-            let folders = model.folders
-            books = await Task.detached { LibraryBook.scan(folders) }.value
-        }
-    }
-
-    private var subtitle: String? {
-        guard kind == .audio, !books.isEmpty else { return nil }
-        if !model.searchText.isEmpty { return "\(visibleBooks.count) of \(books.count) books" }
-        return books.count == 1 ? "1 book" : "\(books.count) books"
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        if kind == .ebooks {
-            EmptyState(
-                icon: .ebooks,
-                title: "No e-books yet",
-                message: "E-book reading and audiobook conversion come to the Mac after the audio library."
-            )
-        } else if model.folders.isEmpty {
-            EmptyState(
-                icon: .folders,
-                title: "Add your audiobooks",
-                message: "Choose a folder, or drop one on this window. Each folder of audio files becomes a book.",
-                actionTitle: "Add book folder"
-            ) { model.isImportingFolder = true }
-        } else if books.isEmpty {
-            EmptyState(icon: .audio, title: "No audiobooks found", message: "The chosen folders have no audio files Raven can play.")
-        } else if visibleBooks.isEmpty {
-            EmptyState(icon: .search, title: "No results", message: "No book title matches \u{201C}\(model.searchText)\u{201D}.")
-        } else if layout == .grid {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 210), spacing: 20)], spacing: 24) {
-                ForEach(visibleBooks) { BookCard(book: $0) }
-            }
-            .padding(.horizontal, PageLayout.gutter)
-        } else {
-            LazyVStack(spacing: 0) {
-                ForEach(visibleBooks) { book in
-                    BookRow(book: book)
-                    Divider().padding(.leading, 76)
+            if model.scanning && books.isEmpty {
+                ProgressView("Scanning folders…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if books.isEmpty {
+                EmptyState(icon: audio ? .audio : .ebooks,
+                           title: libraries == .together ? "Add your books" : model.folders.isEmpty ? (audio ? "Add your first audiobook" : "Add your first e-book") : (audio ? "No audiobooks found" : "No e-books found"),
+                           message: libraries == .together ? "Choose a folder containing audiobooks or e-books." : audio ? "Choose a folder or drop it here. Raven groups audio tracks in each subfolder into one book." :
+                               "Add a folder with EPUB, PDF, Word, rich text, HTML, plain text or Markdown files.",
+                           actionTitle: "Add books") { model.isImportingFolder = true }
+            } else {
+                VStack(spacing: 20) {
+                    HStack(spacing: 12) {
+                        ViewThatFits(in: .horizontal) {
+                            filters
+                            ScrollView(.horizontal, showsIndicators: false) { filters }
+                        }
+                        Spacer(minLength: 0)
+                        LibraryMenu()
+                    }
+                    if visible.isEmpty {
+                        EmptyState(icon: .search, title: "No matching books",
+                                   message: "Try another title or clear your filters.",
+                                   actionTitle: "Show all books") {
+                            model.searchText = ""
+                            shelf = .all
+                        }
+                    } else if layout == .list {
+                        LazyVStack(spacing: 0) {
+                            ForEach(visible) { book in
+                                LibraryItem(book: book, layout: layout)
+                                Divider().padding(.leading, 68)
+                            }
+                        }
+                    } else if layout.shelf {
+                        LazyVStack(spacing: 0) {
+                            if layout == .wood { WoodTexture(surface: .top).frame(height: 18) }
+                            ForEach(Array(stride(from: 0, to: visible.count, by: columns)), id: \.self) { index in
+                                HStack(alignment: .bottom, spacing: 16) {
+                                    ForEach(visible[index..<min(index + columns, visible.count)]) { book in
+                                        LibraryItem(book: book, layout: layout)
+                                    }
+                                    ForEach(0..<max(0, index + columns - visible.count), id: \.self) { _ in
+                                        Color.clear.frame(maxWidth: .infinity).frame(height: 1)
+                                    }
+                                }
+                                .padding(.horizontal, 16).padding(.top, 20)
+                                .background { if layout == .wood { WoodTexture() } }
+                                ShelfLedge(wood: layout == .wood).frame(height: layout == .wood ? 18 : 12)
+                            }
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    } else {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .topLeading), count: columns), spacing: layout == .grid ? 16 : 22) {
+                            ForEach(visible) { book in
+                                LibraryItem(book: book, layout: layout)
+                            }
+                        }
+                    }
                 }
+                .frame(maxWidth: .infinity)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+                .padding(.horizontal, PageLayout.gutter)
             }
-            .padding(.horizontal, PageLayout.gutter)
         }
+    }
+
+    private var filters: some View {
+        HStack(spacing: 4) {
+            ForEach(Shelf.allCases, id: \.self) { option in
+                Button { shelf = option } label: {
+                    Text(option.rawValue).font(RavenFont.font(14, .medium))
+                        .foregroundStyle(shelf == option ? RavenColor.bgMain : RavenColor.subTitle)
+                        .padding(.horizontal, 12).frame(height: 36)
+                        .background(shelf == option ? RavenColor.title : RavenColor.bgStyle, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain).accessibilityAddTraits(shelf == option ? .isSelected : [])
+            }
+        }.fixedSize()
     }
 }
 
-struct LibraryBook: Identifiable, Hashable {
-    let url: URL
-    let fileCount: Int
-    var id: URL { url }
-    var title: String { url.deletingPathExtension().lastPathComponent }
-
-    /// A book is an audio file at the top of a folder, or a sub-folder that holds audio files.
-    static func scan(_ folders: [BookFolder]) -> [LibraryBook] {
-        let fm = FileManager.default
-        var result: [LibraryBook] = []
-        for folder in folders {
-            let scoped = folder.url.startAccessingSecurityScopedResource()
-            defer { if scoped { folder.url.stopAccessingSecurityScopedResource() } }
-            let children = (try? fm.contentsOfDirectory(at: folder.url, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []
-            for child in children {
-                let isDirectory = (try? child.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-                if isDirectory {
-                    let count = (fm.enumerator(at: child, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
-                        .filter(SharedCore.isAudioFile).count
-                    if count > 0 { result.append(LibraryBook(url: child, fileCount: count)) }
-                } else if SharedCore.isAudioFile(child) {
-                    result.append(LibraryBook(url: child, fileCount: 1))
-                }
-            }
-        }
-        return result.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-    }
-}
-
-private struct BookCard: View {
+private struct LibraryItem: View {
+    @Environment(AppModel.self) private var model
     let book: LibraryBook
+    let layout: LibraryLayout
+    private var grid: Bool { layout != .list }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hover = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(RavenColor.bgTertiary)
-                .aspectRatio(1, contentMode: .fit)
-                .overlay {
-                    MageIconView(icon: .audio, size: 36).foregroundStyle(RavenColor.caption)
+        let player = model.player
+        let status = Shelf.status(player.marks[book.url.path])
+        let playing = player.book == book && player.playing
+        let stack = grid ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 14))
+        Button { model.open(book) } label: {
+            stack {
+                BookCover(book: book, grid: grid, showTitle: layout.shelf || layout == .grid,
+                          placement: layout.coverPlacement, highlighted: hover)
+                    .overlay(alignment: .bottom) {
+                        if book.isAudio, status == .current, let mark = player.marks[book.url.path] {
+                            let position = player.book == book ? player.seconds : mark.seconds
+                            let length = player.book == book ? player.duration : mark.duration
+                            if length > 0 {
+                                let fraction = (Double(mark.track) + position / length) / Double(book.files.count)
+                                ProgressView(value: min(1, fraction)).tint(RavenColor.primary)
+                                    .background(.white.opacity(0.6), in: Capsule()).padding(6)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                    }
+                    .overlay(alignment: grid ? .bottomTrailing : .center) {
+                        if playing {
+                            Image(systemName: "waveform")
+                                .foregroundStyle(.white).frame(width: 34, height: 34)
+                                .background(.black.opacity(0.75), in: Circle())
+                                .padding(grid ? 12 : 0)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .scaleEffect(hover && !reduceMotion ? 1.035 : 1, anchor: layout.shelf ? .bottom : .center)
+                    .animation(.easeOut(duration: 0.14), value: hover)
+                if !layout.shelf && layout != .grid {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(model.title(book)).font(RavenFont.font(15, .semibold))
+                            .foregroundStyle(hover ? RavenColor.primary : RavenColor.title)
+                            .lineLimit(grid ? 2 : 1).multilineTextAlignment(.leading)
+                        Text("\(book.format) · \(status.rawValue)").lineLimit(1)
+                            .font(RavenFont.font(13)).foregroundStyle(RavenColor.icon)
+                    }
                 }
-            Text(book.title)
-                .font(RavenFont.font(14, .medium))
-                .foregroundStyle(RavenColor.title)
-                .lineLimit(2)
-            Text(book.fileCount == 1 ? "1 file" : "\(book.fileCount) files")
-                .font(RavenFont.font(12))
-                .foregroundStyle(RavenColor.caption)
-        }
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct BookRow: View {
-    let book: LibraryBook
-
-    var body: some View {
-        HStack(spacing: 14) {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(RavenColor.bgTertiary)
-                .frame(width: 52, height: 52)
-                .overlay { MageIconView(icon: .audio, size: 20).foregroundStyle(RavenColor.caption) }
-            VStack(alignment: .leading, spacing: 3) {
-                Text(book.title).font(RavenFont.font(14, .medium)).foregroundStyle(RavenColor.title).lineLimit(1)
-                Text(book.fileCount == 1 ? "1 file" : "\(book.fileCount) files").font(RavenFont.font(12)).foregroundStyle(RavenColor.caption)
+                if !grid { Spacer(minLength: book.isAudio ? 0 : 42) }
             }
-            Spacer()
+            .padding(layout == .card ? 12 : 0)
+            .background(layout == .card ? RavenColor.bgSecondary : .clear, in: RoundedRectangle(cornerRadius: 14))
+            .padding(.vertical, grid ? 0 : 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
-        .padding(.vertical, 8)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
+        .help(model.title(book))
+        .accessibilityLabel(model.title(book))
+        #if os(macOS)
+        .overlay(alignment: grid ? .topTrailing : .trailing) {
+            if !book.isAudio && (!grid || hover) {
+                Button { model.read(book, convert: true) } label: {
+                    Image(systemName: "waveform.badge.plus")
+                        .font(.system(size: 17, weight: .medium)).foregroundStyle(grid ? Color.white : RavenColor.title)
+                        .frame(width: 36, height: 36)
+                        .background(grid ? .black.opacity(0.75) : RavenColor.bgTertiary, in: Circle())
+                }
+                .buttonStyle(.plain).padding(6)
+                .help("Make audiobook").accessibilityLabel("Make audiobook")
+            }
+        }
+        #endif
+        .onHover { hover = $0 }
+        .contextMenu {
+            #if os(macOS)
+            Button("Book details") { model.open(book) }
+            Button(book.isAudio ? (playing ? "Pause" : "Play") : "Read") {
+                if playing { player.toggle(book) }
+                else if book.isAudio { model.listen(book) }
+                else { model.read(book) }
+            }
+            #else
+            Button(book.isAudio ? (playing ? "Pause" : "Play") : "Read") { model.open(book) }
+            #endif
+            #if os(macOS)
+            if !book.isAudio {
+                Button("Make audiobook") { model.read(book, convert: true) }
+            }
+            #endif
+            if status != .completed {
+                Button("Mark as completed") { player.setCompleted(book, true) }
+            }
+            if status != .new {
+                Button("Mark as not started") { player.setCompleted(book, false) }
+            }
+            #if os(macOS)
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([book.url]) }
+            #endif
+        }
     }
 }
 
@@ -166,26 +238,21 @@ struct EmptyState: View {
     var action: (() -> Void)?
 
     var body: some View {
-        VStack(spacing: 12) {
-            MageIconView(icon: icon, size: 44).foregroundStyle(RavenColor.caption)
-            Text(title)
-                .font(RavenFont.font(20, .semibold))
-                .foregroundStyle(RavenColor.title)
-            Text(message)
-                .font(RavenFont.font(14))
-                .foregroundStyle(RavenColor.caption)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 360)
+        VStack(spacing: 8) {
+            MageIconView(icon: icon, active: true, size: 72)
+                .foregroundStyle(RavenColor.primary)
+                .frame(width: 88, height: 88)
+                .padding(.bottom, 10)
+            Text(title).font(RavenFont.font(21, .semibold)).foregroundStyle(RavenColor.title)
+            Text(message).font(RavenFont.font(14)).foregroundStyle(RavenColor.icon)
+                .lineSpacing(3).frame(maxWidth: 340)
             if let actionTitle, let action {
                 Button(actionTitle, action: action)
-                    .buttonStyle(.borderedProminent)
-                    .tint(RavenColor.primary)
-                    .controlSize(.large)
-                    .padding(.top, 6)
+                    .buttonStyle(RavenButton(primary: true)).padding(.top, 12)
             }
         }
-        .padding(32)
-        .frame(maxWidth: .infinity)
-        .padding(.top, 90)
+        .multilineTextAlignment(.center)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

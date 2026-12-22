@@ -34,6 +34,10 @@ matched values. It rejects private/generated filenames and common credential or
 personal-path patterns. It is a guardrail, not a guarantee that arbitrary secrets
 can be recognized automatically.
 
+To block titles, authors or other private terms, add them to
+`private/blocked-terms.txt`, one per line. Git ignores that folder. The checker
+reports the file and line but does not print the term.
+
 Enable the local commit check with:
 
 ```sh

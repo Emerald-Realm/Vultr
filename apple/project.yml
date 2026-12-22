@@ -12,11 +12,19 @@ settings:
     CURRENT_PROJECT_VERSION: "8"
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
+packages:
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation.git
+    exactVersion: 0.9.20
 targets:
   Raven:
     type: application
     supportedDestinations: [macOS, iOS]
+    dependencies:
+      - package: ZIPFoundation
     sources:
+      - path: Resources/Shelf.png
+        buildPhase: resources
       - App
       - Shared
       - path: Resources/HostGrotesk.ttf
@@ -45,3 +53,10 @@ targets:
         script: |
           cd "$SRCROOT/.."
           ./gradlew :shared:embedAndSignAppleFrameworkForXcode
+    postBuildScripts:
+      - name: Embed offline narration engines
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "$PLATFORM_NAME" = macosx ]; then
+            "$SRCROOT/scripts/embed-voices.sh" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH"
+          fi
