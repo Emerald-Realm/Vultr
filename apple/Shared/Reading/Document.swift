@@ -6,6 +6,16 @@ import ZIPFoundation
 struct Chapter: Sendable {
     let title: String
     let text: String
+    /// How far a place is through the whole book, from 0 to 1. Long chapters count for more than short ones.
+    static func progress(_ chapters: [Chapter], index: Int, fraction: Double, pages: Bool = false) -> Double {
+        guard chapters.indices.contains(index) else { return 0 }
+        if pages { return Double(index + 1) / Double(chapters.count) }
+        let lengths = chapters.map { Double($0.text.utf8.count) }
+        let total = lengths.reduce(0, +)
+        guard total > 0 else { return 0 }
+        return min(1, (lengths[..<index].reduce(0, +) + fraction * lengths[index]) / total)
+    }
+
     var paragraphs: [String] {
         text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }

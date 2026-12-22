@@ -68,6 +68,7 @@ struct BookDetailsScreen: View {
     }
     private var progress: Double {
         if mark?.completed == true { return 1 }
+        if !book.isAudio, let read = mark?.progress { return read }
         if !book.isAudio { return min(1, Double(current ?? 0) / Double(max(1, count))) }
         return data.progress(track: active ? player.track : mark?.track ?? 0, seconds: active ? player.seconds : mark?.seconds ?? 0)
     }

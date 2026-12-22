@@ -7,6 +7,8 @@ struct Bookmark: Codable {
     var duration = 0.0
     var completed = false
     var updated = Date.distantPast
+    /// The part of an e-book that was read, from 0 to 1.
+    var progress: Double?
 }
 
 @MainActor @Observable
@@ -187,7 +189,14 @@ final class BookPlayer: NSObject, AVAudioPlayerDelegate {
 
     func markReading(_ item: LibraryBook) {
         guard !item.isAudio, marks[item.url.path]?.completed != true else { return }
-        marks[item.url.path] = Bookmark(updated: Date())
+        marks[item.url.path] = Bookmark(updated: Date(), progress: marks[item.url.path]?.progress)
+        persist()
+    }
+
+    func setProgress(_ item: LibraryBook, _ progress: Double) {
+        guard !item.isAudio, var mark = marks[item.url.path], !mark.completed, mark.progress != progress else { return }
+        mark.progress = progress
+        marks[item.url.path] = mark
         persist()
     }
 

@@ -169,6 +169,7 @@ struct ChapterText: NSViewRepresentable {
     let page: Int
     let onSentence: (Int) -> Void
     let turn: (Int) -> Void
+    var onProgress: (Double) -> Void = { _ in }
     let positionKey: String
 
     func makeNSView(context: Context) -> ReaderScrollView {
@@ -183,11 +184,15 @@ struct ChapterText: NSViewRepresentable {
         return view
     }
 
-    static func dismantleNSView(_ view: ReaderScrollView, coordinator: ()) { view.savePosition() }
+    static func dismantleNSView(_ view: ReaderScrollView, coordinator: ()) {
+        view.onProgress = nil
+        view.savePosition()
+    }
 
     func updateNSView(_ view: ReaderScrollView, context: Context) {
         view.text.onSentence = onSentence
         view.turn = turn
+        view.onProgress = onProgress
         let changed = view.style != style
         if changed { view.apply(style) }
         if view.page != page {
@@ -222,6 +227,7 @@ final class ReaderScrollView: NSScrollView {
     let text = ReaderTextView(usingTextLayoutManager: false)
     let divider: NSTextField?
     var turn: ((Int) -> Void)?
+    var onProgress: ((Double) -> Void)?
     var page = 0
     private(set) var style: ReadingStyle?
     private(set) var active: Int?
@@ -231,6 +237,11 @@ final class ReaderScrollView: NSScrollView {
     private var arrival: Arrival?
     private var laidOut = NSSize.zero
     private var arranging = false
+    /// The first line in view. It stays the same when the window or the text style changes.
+    private enum Spot: Equatable { case text(Int), divider }
+    private var spot = Spot.text(0)
+    private var pendingSave: DispatchWorkItem?
+    private static let headroom = 8.0
     private var armed = false
     private var lastMove = Date.distantPast
     private var lastTurn = Date.distantPast
@@ -281,9 +292,51 @@ final class ReaderScrollView: NSScrollView {
         reflectScrolledClipView(contentView)
     }
 
+    /// How far the reader is through this chapter, from 0 to 1.
+    var fraction: Double {
+        if spot == .divider { return 1 }
+        if textBottom > 0 { return min(1, max(0, offset / textBottom)) }
+        return divider == nil ? 1 : 0
+    }
+
     func savePosition() {
-        guard textHeight > 0 else { return }
-        UserDefaults.standard.set(min(offset, textBottom), forKey: positionKey)
+        pendingSave?.cancel()
+        pendingSave = nil
+        guard textHeight > 0, arrival == nil else { return }
+        UserDefaults.standard.set(character(at: min(offset, textBottom)), forKey: positionKey + ".text")
+        onProgress?(fraction)
+    }
+
+    override func reflectScrolledClipView(_ clip: NSClipView) {
+        super.reflectScrolledClipView(clip)
+        guard !arranging, arrival == nil, textHeight > 0, contentSize == laidOut else { return }
+        noteSpot()
+        // Save while reading, so that quitting Raven does not lose the place.
+        guard pendingSave == nil else { return }
+        let save = DispatchWorkItem { [weak self] in self?.savePosition() }
+        pendingSave = save
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: save)
+    }
+
+    private func noteSpot() {
+        spot = divider != nil && offset > textBottom + contentSize.height / 2 ? .divider : .text(character(at: min(offset, textBottom)))
+    }
+
+    private func character(at y: Double) -> Int {
+        guard let manager = text.layoutManager, let container = text.textContainer, manager.numberOfGlyphs > 0 else { return 0 }
+        let top = y - text.textContainerInset.height
+        guard top > 0 else { return 0 }
+        let glyph = manager.glyphIndex(for: NSPoint(x: 0, y: top + Self.headroom + 1), in: container)
+        var line = NSRange()
+        manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &line)
+        return manager.characterIndexForGlyph(at: line.location)
+    }
+
+    private func position(of character: Int) -> Double {
+        guard character > 0, let manager = text.layoutManager, manager.numberOfGlyphs > 0 else { return 0 }
+        let glyph = min(manager.numberOfGlyphs - 1, manager.glyphIndexForCharacter(at: min(character, text.string.utf16.count - 1)))
+        let line = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        return min(textBottom, line.minY + text.textContainerInset.height - Self.headroom)
     }
 
     func apply(_ style: ReadingStyle) {
@@ -325,7 +378,6 @@ final class ReaderScrollView: NSScrollView {
         arranging = true
         defer { arranging = false }
         laidOut = size
-        let place = textHeight > 0 ? offset / textHeight : 0
         let width = min(size.width, Self.columnWidth)
         let left = ((size.width - width) / 2).rounded()
         text.setFrameSize(NSSize(width: width, height: max(1, text.frame.height)))
@@ -343,13 +395,28 @@ final class ReaderScrollView: NSScrollView {
         if let arrival {
             self.arrival = nil
             switch arrival {
-            case .saved: move(to: min(textBottom, UserDefaults.standard.double(forKey: positionKey)))
-            case .top: move(to: 0)
-            case .end: move(to: bottom)
+            case .saved:
+                if let saved = UserDefaults.standard.object(forKey: positionKey + ".text") as? Int {
+                    spot = .text(saved)
+                } else {
+                    // Older versions saved a distance in points.
+                    spot = .text(character(at: min(textBottom, UserDefaults.standard.double(forKey: positionKey))))
+                }
+            case .top: spot = .text(0)
+            case .end: spot = divider == nil ? .text(character(at: textBottom)) : .divider
             }
-            if active != nil { reveal() }
+            showSpot()
+            if active != nil { reveal(); noteSpot() }
+            DispatchQueue.main.async { [weak self] in self?.savePosition() }
         } else {
-            move(to: place * textHeight)
+            showSpot()
+        }
+    }
+
+    private func showSpot() {
+        switch spot {
+        case .text(let character): move(to: position(of: character))
+        case .divider: move(to: bottom)
         }
     }
 

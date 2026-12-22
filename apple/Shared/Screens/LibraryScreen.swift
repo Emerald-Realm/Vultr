@@ -134,6 +134,15 @@ private struct LibraryItem: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hover = false
 
+    private var progress: Double? {
+        let player = model.player
+        guard let mark = player.marks[book.url.path] else { return nil }
+        guard book.isAudio else { return mark.progress }
+        let position = player.book == book ? player.seconds : mark.seconds
+        let length = player.book == book ? player.duration : mark.duration
+        return length > 0 ? (Double(mark.track) + position / length) / Double(book.files.count) : nil
+    }
+
     var body: some View {
         let player = model.player
         let status = Shelf.status(player.marks[book.url.path])
@@ -144,15 +153,12 @@ private struct LibraryItem: View {
                 BookCover(book: book, grid: grid, showTitle: layout.shelf || layout == .grid,
                           placement: layout.coverPlacement, highlighted: hover)
                     .overlay(alignment: .bottom) {
-                        if book.isAudio, status == .current, let mark = player.marks[book.url.path] {
-                            let position = player.book == book ? player.seconds : mark.seconds
-                            let length = player.book == book ? player.duration : mark.duration
-                            if length > 0 {
-                                let fraction = (Double(mark.track) + position / length) / Double(book.files.count)
-                                ProgressView(value: min(1, fraction)).tint(RavenColor.primary)
-                                    .background(.white.opacity(0.6), in: Capsule()).padding(6)
-                                    .accessibilityHidden(true)
-                            }
+                        if status == .current, let progress {
+                            ProgressView(value: min(1, max(0, progress))).tint(RavenColor.primary)
+                                .background {
+                                    Capsule().fill(.white.opacity(0.8)).shadow(color: .black.opacity(0.6), radius: 1.5)
+                                }.padding(6)
+                                .accessibilityHidden(true)
                         }
                     }
                     .overlay(alignment: grid ? .bottomTrailing : .center) {
@@ -186,6 +192,7 @@ private struct LibraryItem: View {
         .buttonStyle(.plain)
         .help(model.title(book))
         .accessibilityLabel(model.title(book))
+        .accessibilityValue(status == .current ? progress.map { $0.formatted(.percent.precision(.fractionLength(0))) } ?? "" : "")
         #if os(macOS)
         .overlay(alignment: grid ? .topTrailing : .trailing) {
             if !book.isAudio && (!grid || hover) {
