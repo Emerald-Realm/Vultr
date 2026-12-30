@@ -1,4 +1,5 @@
 package voice.features.bookOverview.views
+import voice.core.ui.BookArtwork
 import voice.core.ui.RavenTheme
 
 import androidx.compose.foundation.clickable
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -20,7 +20,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -41,8 +40,8 @@ internal fun MiniPlayer(
     modifier = Modifier
       .fillMaxWidth()
       .clickable(onClick = onClick),
-    color = MaterialTheme.colorScheme.surfaceVariant,
-    tonalElevation = 3.dp,
+    // The page color, so that the bar does not end in a band above the navigation bar.
+    color = RavenTheme.colors.bgMain,
   ) {
     Column(Modifier.navigationBarsPadding()) {
       Row(
@@ -51,16 +50,16 @@ internal fun MiniPlayer(
           .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        AsyncImage(
-          modifier = Modifier
-            .size(48.dp)
-            .clip(RoundedCornerShape(2.dp)),
-          model = viewState.cover?.file,
-          placeholder = painterResource(id = UiR.drawable.album_art),
-          error = painterResource(id = UiR.drawable.album_art),
-          contentScale = ContentScale.Crop,
-          contentDescription = null,
-        )
+        BookArtwork(Modifier.size(48.dp), corner = 2.dp, playing = viewState.playing) { artwork ->
+          AsyncImage(
+            modifier = artwork,
+            model = viewState.cover?.file,
+            placeholder = painterResource(id = UiR.drawable.album_art),
+            error = painterResource(id = UiR.drawable.album_art),
+            contentScale = ContentScale.Crop,
+            contentDescription = null,
+          )
+        }
         Column(
           modifier = Modifier
             .weight(1F)

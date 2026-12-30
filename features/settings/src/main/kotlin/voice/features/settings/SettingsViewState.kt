@@ -28,6 +28,7 @@ data class SettingsViewState(
         Theme,
         Layout,
         Mode,
+        Artwork,
     }
 
     companion object {

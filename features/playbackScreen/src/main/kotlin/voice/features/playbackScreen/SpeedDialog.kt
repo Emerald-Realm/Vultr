@@ -15,7 +15,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import voice.core.ui.RavenSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,10 +52,9 @@ internal fun SpeedDialog(
   val format = remember { DecimalFormat("0.##") }
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val valueRange = 0.5f..dialogState.maxSpeed
-  ModalBottomSheet(
+  RavenSheet(
     onDismissRequest = { viewModel.dismissDialog() },
     sheetState = sheetState,
-    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
   ) {
     Column(
       modifier = Modifier

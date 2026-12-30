@@ -1,5 +1,7 @@
 package voice.features.playbackScreen.view
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,6 +46,9 @@ internal fun BookPlayContent(
   onSleepTimerClick: () -> Unit,
   useLandscapeLayout: Boolean,
   speedText: String,
+  captionsOpen: Boolean,
+  onCaptionsClick: (() -> Unit)?,
+  captions: @Composable (Modifier) -> Unit,
 ) {
   if (useLandscapeLayout) {
     LandscapeContent(
@@ -61,6 +67,9 @@ internal fun BookPlayContent(
       onHistoryClick = onHistoryClick,
       onSleepTimerClick = onSleepTimerClick,
       speedText = speedText,
+      captionsOpen = captionsOpen,
+      onCaptionsClick = onCaptionsClick,
+      captions = captions,
     )
   } else {
     PortraitContent(
@@ -74,6 +83,8 @@ internal fun BookPlayContent(
       onSkipToPrevious = onSkipToPrevious,
       onCurrentChapterClick = onCurrentChapterClick,
       onBookDetailsClick = onBookDetailsClick,
+      captionsOpen = captionsOpen,
+      captions = captions,
     )
   }
 }
@@ -90,30 +101,43 @@ private fun PortraitContent(
   onSkipToPrevious: () -> Unit,
   onCurrentChapterClick: () -> Unit,
   onBookDetailsClick: () -> Unit,
+  captionsOpen: Boolean,
+  captions: @Composable (Modifier) -> Unit,
 ) {
   Column(Modifier.padding(contentPadding)) {
-    Spacer(modifier = Modifier.size(8.dp))
-    PlayerHeader(
-      title = viewState.title,
-      author = viewState.author,
-      onClick = onBookDetailsClick,
-    )
-    Box(
-      modifier = Modifier
-        .fillMaxWidth()
-        .weight(1F)
-        .padding(horizontal = 16.dp, vertical = 16.dp),
-      contentAlignment = Alignment.Center,
-    ) {
-      CoverRow(
-        onPlayClick = onPlayClick,
-        cover = viewState.cover,
-        modifier = Modifier
-          .fillMaxWidth(0.82f)
-          .aspectRatio(1F),
-      )
+    // The captions take the place of the title and the cover. The controls below do not move.
+    Crossfade(targetState = captionsOpen, modifier = Modifier.fillMaxWidth().weight(1F), animationSpec = tween(200)) { open ->
+      if (open) {
+        captions(Modifier.fillMaxSize())
+      } else {
+        Column(Modifier.fillMaxSize()) {
+          Spacer(modifier = Modifier.size(8.dp))
+          PlayerHeader(
+            title = viewState.title,
+            author = viewState.author,
+            onClick = onBookDetailsClick,
+          )
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .weight(1F)
+              .padding(horizontal = 16.dp, vertical = 16.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            CoverRow(
+              onPlayClick = onPlayClick,
+              cover = viewState.cover,
+              playing = viewState.playing,
+              modifier = Modifier
+                .fillMaxWidth(0.82f)
+                .aspectRatio(1F),
+            )
+          }
+        }
+      }
     }
-    viewState.chapterName?.let { chapterName ->
+    // The captions already name the chapter, so the text gets this space.
+    viewState.chapterName?.takeIf { !captionsOpen }?.let { chapterName ->
       ChapterRow(chapterName = chapterName, onClick = onCurrentChapterClick)
     }
     Spacer(modifier = Modifier.size(16.dp))
@@ -153,6 +177,9 @@ private fun LandscapeContent(
   onHistoryClick: () -> Unit,
   onSleepTimerClick: () -> Unit,
   speedText: String,
+  captionsOpen: Boolean,
+  onCaptionsClick: (() -> Unit)?,
+  captions: @Composable (Modifier) -> Unit,
 ) {
   Row(
     modifier = Modifier
@@ -168,13 +195,18 @@ private fun LandscapeContent(
         .padding(start = 24.dp, end = 16.dp, top = 16.dp, bottom = 16.dp),
       contentAlignment = Alignment.Center,
     ) {
-      CoverRow(
-        cover = viewState.cover,
-        onPlayClick = onPlayClick,
-        modifier = Modifier
-          .fillMaxHeight()
-          .aspectRatio(1F),
-      )
+      if (captionsOpen) {
+        captions(Modifier.fillMaxSize())
+      } else {
+        CoverRow(
+          cover = viewState.cover,
+          playing = viewState.playing,
+          onPlayClick = onPlayClick,
+          modifier = Modifier
+            .fillMaxHeight()
+            .aspectRatio(1F),
+        )
+      }
     }
     Column(
       modifier = Modifier
@@ -184,17 +216,19 @@ private fun LandscapeContent(
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       Spacer(modifier = Modifier.weight(0.4f))
-      PlayerHeader(
-        title = viewState.title,
-        author = viewState.author,
-        onClick = onBookDetailsClick,
-      )
+      if (!captionsOpen) {
+        PlayerHeader(
+          title = viewState.title,
+          author = viewState.author,
+          onClick = onBookDetailsClick,
+        )
+      }
       Spacer(modifier = Modifier.weight(1f))
       Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.Center,
       ) {
-        viewState.chapterName?.let { chapterName ->
+        viewState.chapterName?.takeIf { !captionsOpen }?.let { chapterName ->
           ChapterRow(chapterName = chapterName, onClick = onCurrentChapterClick)
         }
         Spacer(modifier = Modifier.size(12.dp))
@@ -221,6 +255,8 @@ private fun LandscapeContent(
         sleepTimerState = viewState.sleepTimerState,
         onSpeedClick = onSpeedChangeClick,
         onBookmarksClick = onBookmarkClick,
+        captionsOpen = captionsOpen,
+        onCaptionsClick = onCaptionsClick,
         onHistoryClick = onHistoryClick,
         onSleepClick = onSleepTimerClick,
         applyNavigationBarsPadding = false,

@@ -21,7 +21,7 @@ internal object ReaderHtml {
       else -> settings.theme
     }
     val css = css(settings, theme)
-    val script = script(settings.layout, startFraction) + "\n" + HIGHLIGHT_SCRIPT + "\n" + READ_FROM_HERE_SCRIPT
+    val script = PLACE_SCRIPT + "\n" + script(settings.layout, startFraction) + "\n" + HIGHLIGHT_SCRIPT + "\n" + READ_FROM_HERE_SCRIPT
     val footer = if (settings.layout == ReaderLayout.Scroll && nextTitle != null) {
       "<div id=\"raven-next\"><span>Swipe up for the next chapter</span><b>${DocumentConverter.escape(nextTitle)}</b></div>"
     } else {
@@ -43,6 +43,8 @@ internal object ReaderHtml {
     settings: ReadingSettings,
     theme: ReaderTheme,
   ): String {
+    // With "System", the page has the same background as the app around it.
+    val background = if (settings.theme == ReaderTheme.System && theme == ReaderTheme.Dark) "#00030a" else theme.background
     // In scroll mode the reader's top and bottom bars float over the page, so the text starts
     // below the top bar and can scroll fully above the bottom bar.
     val scrolling = settings.layout == ReaderLayout.Scroll
@@ -53,10 +55,10 @@ internal object ReaderHtml {
     // Column width plus gap equals the screen width, so one page turn is one screen.
     val horizontal = settings.horizontalPaddingDp * 2
     return """
-      html { background: ${theme.background} !important; }
+      html { background: ${background} !important; }
       html, body { margin: 0 !important; padding: 0 !important; }
       body {
-        background: ${theme.background} !important;
+        background: ${background} !important;
         color: ${theme.text} !important;
         font-size: ${settings.fontSizeSp}px !important;
         line-height: ${settings.lineHeight} !important;
@@ -92,9 +94,18 @@ internal object ReaderHtml {
         };
         function go(p) {
           body.scrollLeft = p * window.innerWidth;
-          Raven.onPosition(pages() <= 1 ? 1 : p / (pages() - 1));
+          report();
         }
-        window.addEventListener('load', function() { go(Math.round($startFraction * (pages() - 1))); });
+        var place = ravenPlace(
+          function(r) { return r.right <= 0; },
+          function() { return body.scrollLeft / Math.max(1, body.scrollWidth - window.innerWidth); },
+          function(value, rect) {
+            if (rect) body.scrollLeft = Math.floor((rect.left + body.scrollLeft) / window.innerWidth) * window.innerWidth;
+            else body.scrollLeft = Math.round(value * (pages() - 1)) * window.innerWidth;
+          });
+        function report() { place.report(page() >= pages() - 1); }
+        window.addEventListener('load', function() { place.show($startFraction); report(); });
+        window.addEventListener('resize', function() { place.restore(); });
         var sx = 0, sy = 0, st = 0;
         document.addEventListener('touchstart', function(e) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now(); }, {passive: true});
         document.addEventListener('touchend', function(e) {
@@ -122,7 +133,16 @@ internal object ReaderHtml {
         window.ravenReveal = function(rect) {
           if (rect.top < 90 || rect.bottom > window.innerHeight - 110) window.scrollBy({ top: rect.top - window.innerHeight / 3, behavior: 'smooth' });
         };
-        window.addEventListener('load', function() { window.scrollTo(0, $startFraction * max()); });
+        // The first line that is fully below the reader's top bar.
+        var place = ravenPlace(
+          function(r) { return r.top < $TOP_BAR_PX - 1; },
+          function() { return Math.min(1, window.scrollY / max()); },
+          function(value, rect) {
+            if (rect) window.scrollBy(0, rect.top - $TOP_BAR_PX); else window.scrollTo(0, value * max());
+          });
+        function report() { place.report(window.scrollY >= max() - 4 || document.documentElement.scrollHeight <= window.innerHeight); }
+        window.addEventListener('load', function() { place.show($startFraction); report(); });
+        window.addEventListener('resize', function() { clearTimeout(timer); place.restore(); });
         // A swipe up that starts at the end of the chapter turns to the next one; a swipe down
         // that starts at the top turns back. The page cannot scroll there, so nothing else moves.
         var sx = 0, sy = 0, st = 0, atEnd = false, atTop = false;
@@ -143,12 +163,85 @@ internal object ReaderHtml {
         var timer;
         window.addEventListener('scroll', function() {
           clearTimeout(timer);
-          timer = setTimeout(function() { Raven.onPosition(Math.min(1, window.scrollY / max())); }, 200);
+          timer = setTimeout(report, 200);
         });
         document.addEventListener('click', function() { Raven.toggleControls(); });
       })();
     """.trimIndent()
   }
+
+  /**
+   * The place in a chapter is the share of its text before the first line on screen. A share of
+   * the scroll height would move when the screen turns or the text size changes. A chapter
+   * without text, such as a full-page picture, uses the scroll position.
+   */
+  private val PLACE_SCRIPT = """
+    function ravenPlace(isBefore, scrolled, moveTo) {
+      var nodes = [], starts = [], total = 0, kept = 0;
+      var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), node;
+      while ((node = walker.nextNode())) {
+        if (!node.nodeValue.trim() || node.parentNode.closest('script,style,#raven-next')) continue;
+        nodes.push(node); starts.push(total); total += node.nodeValue.length;
+      }
+      function rectAt(n, offset) {
+        var range = document.createRange(), length = nodes[n].nodeValue.length;
+        for (var i = offset; i < Math.min(length, offset + 200); i++) {
+          range.setStart(nodes[n], i); range.setEnd(nodes[n], i + 1);
+          var rects = range.getClientRects();
+          for (var k = 0; k < rects.length; k++) if (rects[k].width > 0) return rects[k];
+        }
+        return null;
+      }
+      function firstFalse(count, test) {
+        var low = 0, high = count;
+        while (low < high) { var mid = (low + high) >> 1; if (test(mid)) low = mid + 1; else high = mid; }
+        return low;
+      }
+      function before(n, offset) { var rect = rectAt(n, offset); return !!rect && isBefore(rect); }
+      function read() {
+        if (!total) return scrolled();
+        var n = Math.max(0, firstFalse(nodes.length, function(i) { return before(i, 0); }) - 1);
+        var length = nodes[n].nodeValue.length;
+        var offset = firstFalse(length, function(i) { return before(n, i); });
+        return Math.min(1, (starts[n] + offset) / total);
+      }
+      function show(value) {
+        kept = value;
+        if (!total || value <= 0 || value >= 1) { moveTo(value, null); return; }
+        var target = Math.round(value * total);
+        var n = Math.max(0, firstFalse(nodes.length, function(i) { return starts[i] <= target; }) - 1);
+        var rect = rectAt(n, target - starts[n]) || (n + 1 < nodes.length ? rectAt(n + 1, 0) : null);
+        moveTo(value, rect);
+      }
+      return {
+        show: show,
+        restore: function() { show(kept); },
+        report: function(atEnd) { kept = read(); Raven.onPosition(kept, atEnd); }
+      };
+    }
+  """.trimIndent()
+
+  /** Opens the text of a PDF at a page and reports the page that the listener scrolls to. */
+  fun pdfPageScript(page: Int): String = """
+    <script>(function() {
+      var touched = false, timer;
+      window.addEventListener('load', function() {
+        var start = document.getElementById('page-${page + 1}');
+        if (start) start.scrollIntoView();
+      });
+      document.addEventListener('touchstart', function() { touched = true; }, {passive: true});
+      window.addEventListener('scroll', function() {
+        clearTimeout(timer);
+        timer = setTimeout(function() {
+          if (!touched) return;
+          var pages = document.querySelectorAll('h4[id^="page-"]'), current = 0;
+          for (var i = 0; i < pages.length; i++) if (pages[i].getBoundingClientRect().top <= 100) current = i;
+          if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 4) current = pages.length - 1;
+          Raven.onPage(current);
+        }, 200);
+      });
+    })();</script>
+  """.trimIndent()
 
   /**
    * Read-along. Marks the passage being spoken and keeps it in view. The spoken text comes from

@@ -17,21 +17,30 @@ data class ModelFile(
   val path: String,
   val sizeBytes: Long,
   val sha256: String?,
+  /** The download is a gzip file. Raven checks it, unpacks it and deletes it. */
+  val unpack: Boolean = false,
 )
 
+/** Files that Raven downloads, checks and removes together. */
+interface ModelPackage {
+  val id: String
+  val name: String
+  val files: List<ModelFile>
+  val installedSizeBytes: Long
+  val downloadBytes: Long get() = files.sumOf { it.sizeBytes }
+}
+
 data class TtsModel(
-  val id: String,
+  override val id: String,
   val engine: TtsEngine,
-  val name: String,
+  override val name: String,
   val provider: String,
   val language: String,
   val licence: String,
-  val files: List<ModelFile>,
-  val installedSizeBytes: Long,
+  override val files: List<ModelFile>,
+  override val installedSizeBytes: Long,
   val runtime: String,
-) {
-  val downloadBytes: Long get() = files.sumOf { it.sizeBytes }
-}
+) : ModelPackage
 
 data class CatalogVoice(
   val modelId: String,

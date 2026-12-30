@@ -98,12 +98,14 @@ internal constructor(
   public override fun remove(
     uri: Uri,
     folderType: FolderType,
+    keepReadAccess: Boolean,
   ) {
     analytics.event("remove_folder", mapOf("type" to folderType.name))
     try {
+      val read = if (keepReadAccess) 0 else Intent.FLAG_GRANT_READ_URI_PERMISSION
       context.contentResolver.releasePersistableUriPermission(
         uri,
-        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+        read or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
       )
     } catch (_: SecurityException) {
       Logger.w("Could not release uri permission for $uri")

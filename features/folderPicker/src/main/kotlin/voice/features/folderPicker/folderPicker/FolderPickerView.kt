@@ -2,6 +2,7 @@ package voice.features.folderPicker.folderPicker
 
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -118,13 +119,15 @@ private fun FolderOverviewView(
           .padding(horizontal = 20.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        if (viewState.items.isNotEmpty()) {
+        // Only a folder can gain new books.
+        if (viewState.items.any { it.folderType != FolderType.SingleFile }) {
           OutlinedButton(
             onClick = onCheckClick,
-            modifier = Modifier.weight(1f).height(48.dp),
+            modifier = Modifier.weight(1.6f).height(48.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp),
             shape = RoundedCornerShape(12.dp),
           ) {
-            Text(text = "Check for new books", color = RavenTheme.colors.title)
+            Text(maxLines = 1, text = "Check for new books", color = RavenTheme.colors.title)
           }
         }
         Button(
@@ -152,6 +155,7 @@ private fun FolderOverviewView(
           supportingContent = {
             Text(
               when {
+                item.folderType == FolderType.SingleFile -> "Single audiobook file"
                 item.folderType == null -> "E-books"
                 item.hasEbooks -> "Audiobooks and e-books"
                 else -> "Audiobooks"

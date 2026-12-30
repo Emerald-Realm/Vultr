@@ -1,5 +1,6 @@
 package voice.features.settings.views
 
+import voice.core.ui.RavenSheet
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -28,7 +29,7 @@ internal fun InterfaceModeDialog(
     var choice by remember { mutableStateOf(selected) }
     // Audiobooks and e-books now have their own tabs, so no library mixes both cover shapes.
     val together = false
-    ModalBottomSheet(
+    RavenSheet(
         onDismissRequest = onDismiss,
         containerColor = RavenTheme.colors.bgMain,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -104,7 +105,7 @@ internal fun NewLayoutDialog(
     var choice by remember { mutableStateOf(selected) }
     // Audiobooks and e-books now have their own tabs, so no library mixes both cover shapes.
     val together = false
-    ModalBottomSheet(
+    RavenSheet(
         onDismissRequest = onDismiss,
         containerColor = RavenTheme.colors.bgMain,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

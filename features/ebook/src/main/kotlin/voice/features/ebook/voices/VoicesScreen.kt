@@ -46,6 +46,8 @@ import voice.features.ebook.EbookGraph
 import voice.features.ebook.IconAction
 import voice.features.ebook.RavenScreen
 import voice.features.ebook.ScreenHeader
+import voice.features.ebook.captions.CaptionModel
+import voice.features.ebook.captions.CaptionsStorageCard
 import voice.features.ebook.formatBytes
 import voice.core.ui.R as UiR
 
@@ -167,6 +169,12 @@ fun VoicesScreen() {
           onCancel = { installer.cancel(shownModel.id) },
           onRemove = { removing = shownModel },
         )
+      }
+      if (states[CaptionModel.id] == ModelState.Installed) {
+        item {
+          SectionLabel("Captions")
+          CaptionsStorageCard(graph)
+        }
       }
       item {
         PhoneVoicesCard {

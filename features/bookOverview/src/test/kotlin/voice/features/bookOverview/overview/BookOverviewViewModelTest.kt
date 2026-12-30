@@ -42,15 +42,6 @@ class BookOverviewViewModelTest {
             val livePlaybackFlow = MutableStateFlow<LivePlaybackState?>(null)
             val viewModel =
                 BookOverviewViewModel(
-                    readerProfileStore = MemoryDataStore(voice.core.data.ReaderProfile()),
-                    listeningStatsRepo =
-                        mockk {
-                            every { stats } returns
-                                MutableStateFlow(
-                                    voice.core.data.listening
-                                        .ListeningStats(),
-                                )
-                        },
                     repo =
                         mockk<BookRepository> {
                             every { flow() } returns MutableStateFlow(listOf(currentBook, otherBook))

@@ -34,7 +34,7 @@ import voice.core.strings.R as StringsR
 @Composable
 internal fun SelectFolder(
   onBack: () -> Unit,
-  onAdd: (FileTypeSelection, Uri) -> Unit,
+  onAdd: (FileTypeSelection, List<Uri>) -> Unit,
   origin: Origin,
   modifier: Modifier = Modifier,
 ) {

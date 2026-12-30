@@ -36,6 +36,7 @@
     <string name="add_bookmark">Add bookmark</string>
     <string name="player_action_speed">Speed</string>
     <string name="player_action_bookmarks">Bookmarks</string>
+    <string name="player_action_captions">Captions</string>
     <string name="player_action_sleep">Sleep</string>
     <string name="settings_section_appearance">Appearance</string>
     <string name="settings_section_playback">Playback</string>
@@ -125,7 +126,7 @@
     <string name="delete_book_bottom_sheet_title">Delete Book</string>
     <string name="delete_book_dialog_title">Delete Book</string>
     <string name="delete_book_dialog_deletion_confirmation">Delete my files</string>
-    <string name="delete_book_dialog_content">This will delete the files on your device.</string>
+    <string name="delete_book_dialog_content">This deletes the audio files of this book from your device. E-books and other files in the same folder stay.</string>
     <string name="search_hint">What are you looking for?</string>
     <string name="battery_optimization_rationale">Due to your Power restrictions, playback interruptions might happen.</string>
     <string name="battery_optimization_action">Update</string>
@@ -144,8 +145,8 @@
     <string name="select_folder_type_file">File</string>
     <string name="select_folder_type_folder">Folder</string>
     <string name="select_folder_scan_folder">Choose a folder</string>
-    <string name="select_folder_add_file">Add a File</string>
-    <string name="select_folder_supported_files">Choose a folder. Raven finds the audiobooks (.mp3, .m4b and more) and the e-books (EPUB, PDF and more) in it. Each sub-folder of audio is one book.</string>
+    <string name="select_folder_add_file">Choose files</string>
+    <string name="select_folder_supported_files">Choose a folder or single files. Raven adds audiobooks (MP3, MP4, M4B and more) and e-books (EPUB, PDF and more). Each sub-folder of audio is one book, and each audio file that you choose is one book.</string>
     <string name="select_folder_pdf_warning">On the next page, untick any book that you do not want in your library.</string>
     <string name="select_folder_subtitle">Would you like to add a single file as a book or a folder?</string>
     <string name="onboarding_welcome_title">Welcome to Raven</string>

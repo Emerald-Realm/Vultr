@@ -27,11 +27,18 @@ Raven is built with open-source libraries including, among others:
 - Phonon runtime wrapper from gradium-ai/xn-ptts (MIT or Apache License 2.0)
 - JNA (Apache License 2.0 or LGPL 2.1)
 - OkHttp (Apache License 2.0)
+- TinyASR runtime by Telegram (Apache License 2.0)
 
 ## Voice models
 
 Voice models are not part of the app; you download them in Settings › Voices.
 
 - Phonon 31M English and its voices by Gradium (Apache License 2.0). The voice samples inside the app were made with this model.
+
+## Caption model
+
+The caption model is not part of the app. You download it in the player, under Captions.
+
+- TinyASR English by Telegram (Apache License 2.0) with Silero VAD (MIT).
 
 Each library remains under its own license. See the project's dependency manifest (`gradle/libs.versions.toml`) for the complete list.

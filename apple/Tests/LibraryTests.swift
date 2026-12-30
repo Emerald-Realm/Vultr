@@ -18,6 +18,29 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(books.last?.files.map(\.lastPathComponent), ["2.wav", "10.wav"])
     }
 
+    func testSingleFilesAreOneBookEachAndAFolderKeepsItsOwn() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let shelf = root.appendingPathComponent("Shelf", isDirectory: true)
+        try fm.createDirectory(at: shelf, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let names = ["Alpha.mp3", "Bravo.mp4", "Charlie.epub", "Shelf/Delta.m4b"]
+        for name in names { try Data().write(to: root.appendingPathComponent(name)) }
+        let picked = try names.map { try XCTUnwrap(BookFolder(url: root.appendingPathComponent($0))) }
+        let books = LibraryBook.scan(picked)
+        XCTAssertEqual(books.map(\.title), ["Alpha", "Bravo", "Charlie", "Delta"])
+        XCTAssertEqual(books.map(\.isAudio), [true, true, false, true])
+        let folder = try XCTUnwrap(BookFolder(url: shelf))
+        for order in [picked + [folder], [folder] + picked] {
+            let all = LibraryBook.scan(order)
+            XCTAssertEqual(all.map(\.title), ["Alpha", "Bravo", "Charlie", "Delta"])
+            XCTAssertEqual(all.last?.root.lastPathComponent, "Shelf")
+        }
+        XCTAssertNil(AppModel.problem(with: picked[1].url, formats: ImportFormat.all))
+        XCTAssertNotNil(AppModel.problem(with: picked[2].url, formats: 0))
+        XCTAssertNotNil(AppModel.problem(with: root.appendingPathComponent("photo.jpg"), formats: ImportFormat.all))
+    }
+
     @MainActor func testCompletionAndResetSurviveRelaunch() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -58,12 +81,32 @@ extension LibraryTests {
         XCTAssertEqual(LibraryLayout.wood.columnCount(width: 871, preferred: 0), 6)
     }
 
-    func testSpinesCarryFromBothShelvesToFoldersAndFocusViews() {
+    func testArtworkChoicesFromOlderVersions() {
+        let name = "raven.tests.artwork"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set("vinyl", forKey: PreferenceKey.artworkStyle)
+        ArtworkStyle.migrate(in: defaults)
+        XCTAssertEqual(defaults.string(forKey: PreferenceKey.artworkStyle), "disc")
+        defaults.set(false, forKey: PreferenceKey.artworkEnabled)
+        ArtworkStyle.migrate(in: defaults)
+        XCTAssertEqual(defaults.string(forKey: PreferenceKey.artworkStyle), "standard")
+        defaults.set("spine", forKey: PreferenceKey.artworkStyle)
+        ArtworkStyle.migrate(in: defaults)
+        XCTAssertEqual(defaults.string(forKey: PreferenceKey.artworkStyle), "spine")
+    }
+
+    func testDiscsAreRoundInEveryLayout() {
         for layout in LibraryLayout.allCases {
-            XCTAssertEqual(layout.coverPlacement.hasSpine, layout == .wood || layout == .adaptive)
+            for audio in [true, false] {
+                let ratio = { (style: ArtworkStyle?) in
+                    layout.coverPlacement.aspectRatio(audio: audio, artwork: CGSize(width: 320, height: 400), style: style)
+                }
+                XCTAssertEqual(ratio(.disc), 1)
+                XCTAssertEqual(ratio(.standard), ratio(nil))
+                XCTAssertEqual(ratio(.spine), ratio(nil))
+            }
         }
-        XCTAssertTrue(CoverPlacement.folder.hasSpine)
-        XCTAssertTrue(CoverPlacement.focus.hasSpine)
     }
 
     func testWoodShelfKeepsCoverProportionsWithinShelfLimits() {

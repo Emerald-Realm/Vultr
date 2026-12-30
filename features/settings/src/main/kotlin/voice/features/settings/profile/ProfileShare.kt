@@ -52,7 +52,7 @@ internal fun createProfileImage(
             1 -> Color.rgb(22, 140, 195)
             else -> Color.rgb(245, 160, 25)
         }
-        text(if (state.badge.isEarned(state.lifetimeListenedMs)) state.badge.title else "Your listening journey", 420f, 348f, 28f, tint)
+        text(if (state.badge.isEarned(state.lifetimeListenedMs)) state.badge.title else "Your reading journey", 420f, 348f, 28f, tint)
         text(period.title, 420f, 442f, 48f, Color.BLACK, true)
         paint.color = Color.rgb(249, 250, 251)
         canvas.drawRoundRect(RectF(40f, 482f, 800f, 762f), 32f, 32f, paint)
@@ -60,7 +60,7 @@ internal fun createProfileImage(
         text(state.completedBooks.toString(), 230f, 650f, 108f, blue, true)
         text("${state.level}/${state.nextLevel}", 610f, 650f, 64f, blue, true)
         text("Books Read", 230f, 710f, 24f, Color.DKGRAY)
-        text("Listening Experience", 610f, 710f, 24f, Color.DKGRAY)
+        text("Experience", 610f, 710f, 24f, Color.DKGRAY)
         text(period.hours.toString(), 230f, 945f, 80f, blue, true)
         text(period.minutes.toString(), 610f, 945f, 80f, blue, true)
         text("Hours", 230f, 1000f, 24f, Color.DKGRAY)

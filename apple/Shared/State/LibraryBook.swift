@@ -30,10 +30,20 @@ struct LibraryBook: Identifiable, Hashable, Sendable {
             let dates = try? url.resourceValues(forKeys: [.addedToDirectoryDateKey, .creationDateKey])
             return dates?.addedToDirectoryDate ?? dates?.creationDate ?? .distantPast
         }
-        for folder in folders {
+        // Folders go first, so that a file chosen on its own does not repeat a book from a folder.
+        for folder in folders.filter(\.url.isFolderOnDisk) + folders.filter({ !$0.url.isFolderOnDisk }) {
             let root = folder.url
             let scoped = root.startAccessingSecurityScopedResource()
             defer { if scoped { root.stopAccessingSecurityScopedResource() } }
+            if !root.isFolderOnDisk {
+                // A single chosen file. When a chosen folder already holds this book, the folder keeps it.
+                let path = root.resolvingSymlinksInPath().path
+                guard !books.keys.contains(where: { $0.resolvingSymlinksInPath().path == path }), fm.isReadableFile(atPath: root.path) else { continue }
+                let isAudio = SharedCore.isAudioFile(root)
+                guard isAudio || ImportFormat.allows(root.pathExtension, mask: formats) else { continue }
+                books[root] = LibraryBook(url: root, root: root, files: [root], isAudio: isAudio, added: added(root))
+                continue
+            }
             guard let entries = fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey, .addedToDirectoryDateKey, .creationDateKey],
                                               options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
             var tracks = [URL: [URL]]()

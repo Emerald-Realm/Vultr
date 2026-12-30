@@ -1,5 +1,6 @@
 package voice.app
 
+import voice.core.ui.BookArtwork
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -199,24 +200,16 @@ private fun DockPlayer(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                AsyncImage(
-                    book?.content?.cover?.let {
-                        java.io.File(it)
-                    },
-                    null,
-                    Modifier
-                        .size(
-                            32.dp,
-                        ).clip(
-                            RoundedCornerShape(3.dp),
-                        ),
-                    contentScale = ContentScale.Crop,
-                    error =
-                        painterResource(
-                            UiR.drawable.album_art,
-                        ),
-                    placeholder = painterResource(UiR.drawable.album_art),
-                )
+                BookArtwork(Modifier.size(32.dp), corner = 3.dp, playing = playing) { artwork ->
+                    AsyncImage(
+                        book?.content?.cover?.let { java.io.File(it) },
+                        null,
+                        artwork,
+                        contentScale = ContentScale.Crop,
+                        error = painterResource(UiR.drawable.album_art),
+                        placeholder = painterResource(UiR.drawable.album_art),
+                    )
+                }
                 Column(Modifier.weight(1f)) {
                     Text(
                         book?.currentMark?.name ?: book?.content?.name ?: "Raven",

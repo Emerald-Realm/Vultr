@@ -5,9 +5,8 @@ import QuickLookThumbnailing
 enum CoverPlacement {
     case flat, wood, adaptive, folder, focus
 
-    var hasSpine: Bool { self != .flat }
-
-    func aspectRatio(audio: Bool, artwork: CGSize?) -> CGFloat {
+    func aspectRatio(audio: Bool, artwork: CGSize?, style: ArtworkStyle? = nil) -> CGFloat {
+        if style?.round == true { return 1 }
         guard self == .wood, let artwork, artwork.width > 0, artwork.height > 0 else { return audio ? 1 : 0.75 }
         return min(1.2, max(0.6, artwork.width / artwork.height))
     }
@@ -29,7 +28,12 @@ struct BookCover: View {
     let showTitle: Bool
     var placement: CoverPlacement = .flat
     var highlighted = false
+    /// Editors show the image itself, without a spine or a disc.
+    var plain = false
+    /// Turns the disc, when the reader wants that.
+    var playing = false
     private var large: Bool { placement == .focus }
+    private var choice = ArtworkChoice()
     @State private var artwork: CGImage?
     @Environment(AppModel.self) private var model
     #if os(macOS)
@@ -44,33 +48,33 @@ struct BookCover: View {
         let overrideURL: URL?
     }
 
+    init(book: LibraryBook, grid: Bool, showTitle: Bool, placement: CoverPlacement = .flat,
+         highlighted: Bool = false, plain: Bool = false, playing: Bool = false, original: Bool = false) {
+        self.book = book
+        self.grid = grid
+        self.showTitle = showTitle
+        self.placement = placement
+        self.highlighted = highlighted
+        self.plain = plain
+        self.playing = playing
+        #if os(macOS)
+        self.original = original
+        #endif
+    }
+
     var body: some View {
-        let radius: CGFloat = large ? 14 : placement == .folder ? 4 : 8
-        let hinge: CGFloat = placement.hasSpine ? radius * 0.45 : radius
-        let outline = UnevenRoundedRectangle(topLeadingRadius: hinge, bottomLeadingRadius: hinge,
-                                             bottomTrailingRadius: radius, topTrailingRadius: radius)
+        let style = plain ? nil : choice.style
         let size = artwork.map { CGSize(width: $0.width, height: $0.height) }
-        outline.fill(RavenColor.primary.opacity(0.12).gradient)
-            .aspectRatio(placement.aspectRatio(audio: book.isAudio, artwork: size), contentMode: .fit)
-            .overlay {
-                if let artwork {
-                    Image(decorative: artwork, scale: 1).resizable().scaledToFill()
-                } else {
-                    FallbackCover(book: book, title: model.title(book), grid: grid, showTitle: showTitle, large: large)
-                }
+        ArtworkFrame(style: style, radius: large ? 14 : placement == .folder ? 4 : 8,
+                     lift: large ? 14 : 3, highlighted: highlighted) {
+            if let artwork {
+                Image(decorative: artwork, scale: 1).resizable().scaledToFill()
+            } else {
+                FallbackCover(book: book, title: model.title(book), grid: grid, showTitle: showTitle, large: large, style: style)
             }
-            .overlay { if placement.hasSpine { BookSpine() } }
-            .clipShape(outline)
-            .overlay {
-                outline.strokeBorder(highlighted ? RavenColor.coverHighlight : RavenColor.title.opacity(0.08),
-                                     lineWidth: highlighted ? 2 : 1)
-            }
-            .background {
-                if placement.hasSpine {
-                    outline.fill(.black.opacity(0.9))
-                        .shadow(color: .black.opacity(0.32), radius: large ? 14 : 3, x: 1, y: large ? 7 : 2)
-                }
-            }
+        }
+            .modifier(DiscSpin(active: playing && style == .disc && choice.rotate, resets: style != .disc))
+            .aspectRatio(placement.aspectRatio(audio: book.isAudio, artwork: size, style: style), contentMode: .fit)
             .frame(width: grid ? nil : 48, height: grid ? nil : 52)
             .task(id: Source(book: book, overrideURL: overrideURL)) {
                 artwork = nil
@@ -129,6 +133,111 @@ enum BookArtwork {
     #endif
 }
 
+/// Draws a cover as a plain card, a book or a disc. Matches `BookArtwork` in the Android app.
+struct ArtworkFrame<Content: View>: View {
+    let style: ArtworkStyle?
+    var radius: CGFloat = 8
+    var lift: CGFloat = 3
+    var highlighted = false
+    @ViewBuilder let content: () -> Content
+
+    private var outline: AnyShape {
+        switch style {
+        case nil, .standard: AnyShape(RoundedRectangle(cornerRadius: radius))
+        case .spine:
+            AnyShape(UnevenRoundedRectangle(topLeadingRadius: radius * 0.45, bottomLeadingRadius: radius * 0.45,
+                                            bottomTrailingRadius: radius, topTrailingRadius: radius))
+        case .disc: AnyShape(Circle())
+        }
+    }
+
+    var body: some View {
+        let shape = style == .disc ? AnyShape(DiscShape()) : outline
+        Rectangle().fill(RavenColor.primary.opacity(0.12).gradient)
+            .overlay {
+                content()
+            }
+            .overlay {
+                switch style {
+                case nil, .standard: EmptyView()
+                case .spine: BookSpine()
+                case .disc: DiscFinish()
+                }
+            }
+            .clipShape(shape, style: FillStyle(eoFill: true))
+            .overlay {
+                outline.stroke(highlighted ? RavenColor.coverHighlight : RavenColor.title.opacity(0.08),
+                               lineWidth: highlighted ? 2 : 1)
+            }
+            .background {
+                if style != nil {
+                    shape.fill(.black.opacity(0.9), style: FillStyle(eoFill: true))
+                        .shadow(color: .black.opacity(0.32), radius: lift, x: 1, y: lift > 3 ? 7 : 2)
+                }
+            }
+    }
+}
+
+/// One turn takes eight seconds. The disc stops where it is on pause and goes on from there.
+private struct DiscSpin: ViewModifier {
+    let active: Bool
+    let resets: Bool
+    @State private var angle = 0.0
+    @State private var since: Date?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private static let speed = 45.0
+
+    func body(content: Content) -> some View {
+        let turning = active && !reduceMotion
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !turning)) { time in
+            content.rotationEffect(.degrees(resets ? 0 : angle + (since.map { max(0, time.date.timeIntervalSince($0)) * Self.speed } ?? 0)))
+        }
+        .onChange(of: turning, initial: true) { _, on in
+            if on { since = Date() } else if let start = since {
+                angle = (angle + Date().timeIntervalSince(start) * Self.speed).truncatingRemainder(dividingBy: 360)
+                since = nil
+            }
+        }
+    }
+}
+
+private enum RecordSize {
+    static let hub: CGFloat = 0.24, hole: CGFloat = 0.1
+}
+
+/// A circle with a real hole, so the shelf or page shows through it.
+private struct DiscShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let radius = min(rect.width, rect.height) / 2
+        func circle(_ radius: CGFloat) -> CGRect {
+            CGRect(x: rect.midX - radius, y: rect.midY - radius, width: radius * 2, height: radius * 2)
+        }
+        var path = Path(ellipseIn: circle(radius))
+        path.addEllipse(in: circle(radius * RecordSize.hole))
+        return path
+    }
+}
+
+private struct DiscFinish: View {
+    var body: some View {
+        Canvas { context, size in
+            let center = CGPoint(x: size.width / 2, y: size.height / 2), radius = min(size.width, size.height) / 2
+            let line = max(0.6, radius * 0.012)
+            func circle(_ share: CGFloat) -> Path {
+                Path(ellipseIn: CGRect(x: center.x - radius * share, y: center.y - radius * share,
+                                       width: radius * share * 2, height: radius * share * 2))
+            }
+            let light = Color.white.opacity(0.38), clear = Color.white.opacity(0)
+            context.fill(circle(1), with: .conicGradient(Gradient(colors: [clear, clear, light, clear, clear, clear, light, clear, clear]), center: center))
+            context.fill(circle(RecordSize.hub), with: .color(.white.opacity(0.55)))
+            context.stroke(circle(RecordSize.hub), with: .color(.black.opacity(0.25)), lineWidth: line)
+            context.stroke(circle(RecordSize.hole), with: .color(.black.opacity(0.3)), lineWidth: line * 2)
+            context.stroke(circle(0.985), with: .color(.white.opacity(0.5)), lineWidth: line * 2)
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 /// Android's shelf paints an eight-point roll with a two-point highlight at seven.
 struct BookSpine: View {
     var body: some View {
@@ -152,6 +261,7 @@ private struct FallbackCover: View {
     let grid: Bool
     let showTitle: Bool
     let large: Bool
+    var style: ArtworkStyle?
 
     var body: some View {
         let seed = book.title.utf8.reduce(0) { ($0 * 31 + Int($1)) % 997 }
@@ -159,16 +269,42 @@ private struct FallbackCover: View {
         ZStack {
             LinearGradient(colors: [tint.opacity(0.72), tint.opacity(0.18)], startPoint: .topLeading, endPoint: .bottomTrailing)
                 .background(Color.black)
-            VStack(spacing: 8) {
-                MageIconView(icon: book.isAudio ? .audio : .ebooks, active: true, size: large ? 76 : grid ? (showTitle ? 30 : 44) : 24)
-                if showTitle {
-                    Text(title).font(RavenFont.font(17, .semibold)).minimumScaleFactor(0.7)
-                        .lineLimit(3).multilineTextAlignment(.center)
+            if style?.round == true {
+                RoundFallback(icon: book.isAudio ? .audio : .ebooks, title: showTitle ? title : nil, disc: style == .disc)
+            } else {
+                VStack(spacing: 8) {
+                    MageIconView(icon: book.isAudio ? .audio : .ebooks, active: true, size: large ? 76 : grid ? (showTitle ? 30 : 44) : 24)
+                    if showTitle {
+                        Text(title).font(RavenFont.font(17, .semibold)).minimumScaleFactor(0.7)
+                            .lineLimit(3).multilineTextAlignment(.center)
+                    }
                 }
+                .padding(grid ? 10 : 0)
             }
-            .padding(grid ? 10 : 0)
         }
         .foregroundStyle(.white)
         .accessibilityHidden(true)
+    }
+}
+
+/// The icon sits above the middle and the title below it, clear of the hole in a disc.
+private struct RoundFallback: View {
+    let icon: MageIcon
+    let title: String?
+    let disc: Bool
+
+    var body: some View {
+        GeometryReader { area in
+            let side = min(area.size.width, area.size.height)
+            let center = CGPoint(x: area.size.width / 2, y: area.size.height / 2)
+            MageIconView(icon: icon, active: true, size: side * 0.2)
+                .position(x: center.x, y: center.y - side * (disc ? 0.29 : title == nil ? 0 : 0.2))
+            if let title {
+                Text(title).font(RavenFont.font(max(8, side * 0.09), .semibold)).minimumScaleFactor(0.7)
+                    .lineLimit(2).multilineTextAlignment(.center)
+                    .frame(width: side * 0.66, height: side * 0.25)
+                    .position(x: center.x, y: center.y + side * (disc ? 0.27 : 0.12))
+            }
+        }
     }
 }

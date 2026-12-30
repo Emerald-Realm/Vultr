@@ -111,6 +111,6 @@ private fun CoverImage(
       .aspectRatio(item.width.toFloat() / item.height),
     model = item.thumbnail,
     contentDescription = null,
-    placeholder = ColorPainter(MaterialTheme.colorScheme.onSurfaceVariant),
+    placeholder = ColorPainter(MaterialTheme.colorScheme.surfaceVariant),
   )
 }

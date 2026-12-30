@@ -56,8 +56,10 @@ fun EbookDetailsScreen(documentId: String) {
   val conversionState by remember(documentId) { converter.state(documentId) }.collectAsState()
   var chapters by remember { mutableStateOf<List<String>>(emptyList()) }
   var converted by remember { mutableStateOf(setOf<Int>()) }
-  var progress by remember { mutableStateOf<ReadingProgress?>(null) }
+  val allProgress by remember { repository.progress() }.collectAsState()
+  val progress = allProgress.firstOrNull { it.documentId == documentId }
   var convertChapter by rememberSaveable { mutableStateOf<Int?>(null) }
+  var showLocation by rememberSaveable { mutableStateOf(false) }
   var converting by rememberSaveable { mutableStateOf(false) }
   val current = document
 
@@ -65,7 +67,6 @@ fun EbookDetailsScreen(documentId: String) {
     val doc = current ?: return@LaunchedEffect
     chapters = runCatching { converter.chapterTitles(doc) }.getOrDefault(emptyList())
     converted = converter.convertedChapters(doc)
-    progress = repository.readingProgress(doc.id)
   }
 
   RavenScreen {
@@ -122,6 +123,11 @@ fun EbookDetailsScreen(documentId: String) {
           Stat(UiR.drawable.ic_mage_book, "${doc.chapterCount} ${if (doc.format == DocumentFormat.PDF.name) "page" else "chapter"}${if (doc.chapterCount == 1) "" else "s"}")
           Stat(UiR.drawable.ic_mage_file, DocumentFormat.valueOf(doc.format).label.substringBefore(" ("))
           if (converted.isNotEmpty()) Stat(UiR.drawable.ic_mage_heaphone, "${converted.size} with audio")
+        }
+      }
+      item {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+          androidx.compose.material3.TextButton(onClick = { showLocation = true }) { Text("View location") }
         }
       }
       val read = progress?.progress ?: 0f
@@ -188,6 +194,7 @@ fun EbookDetailsScreen(documentId: String) {
       }
     }
 
+    if (showLocation) EbookFileLocationDialog(doc, onDismiss = { showLocation = false })
     if (converting) ConvertToAudiobookSheet(doc, onDismiss = { converting = false })
     convertChapter?.let { ConvertToAudiobookSheet(doc, onDismiss = { convertChapter = null }, initialChapter = it) }
   }

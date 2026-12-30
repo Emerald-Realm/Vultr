@@ -66,9 +66,10 @@ internal fun IconAction(
   contentDescription: String,
   enabled: Boolean = true,
   tint: Color = RavenTheme.colors.title,
+  modifier: Modifier = Modifier,
   onClick: () -> Unit,
 ) {
-  IconButton(onClick = onClick, enabled = enabled) {
+  IconButton(onClick = onClick, enabled = enabled, modifier = modifier) {
     MageIcon(icon, contentDescription, tint = if (enabled) tint else RavenTheme.colors.caption)
   }
 }

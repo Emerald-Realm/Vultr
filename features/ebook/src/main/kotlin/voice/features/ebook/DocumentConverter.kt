@@ -3,11 +3,10 @@ package voice.features.ebook
 import android.util.Xml
 import kotlinx.serialization.Serializable
 import org.xmlpull.v1.XmlPullParser
-import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipInputStream
 
-/** Reader-ready chapters, stored next to the extracted files so Raven can rebuild them. */
+/** The chapter list. Only this list is stored; the text stays in the book. */
 @Serializable
 data class DocumentManifest(
   val title: String?,
@@ -25,33 +24,26 @@ data class DocumentManifest(
 
 typealias ManifestChapter = voice.core.data.ebook.ManifestChapter
 
-/**
- * Turns a reflowable document into chapter files for the reader. The original file is only read.
- * Derived files live in the app's own storage.
- */
+/** Turns a reflowable document into chapters for the reader. The original file is only read, and nothing is stored. */
 internal object DocumentConverter {
 
   fun convert(
     format: DocumentFormat,
+    files: BookFiles,
     input: () -> InputStream,
-    workDir: File,
     fallbackTitle: String,
-  ): DocumentManifest {
-    workDir.deleteRecursively()
-    workDir.mkdirs()
-    return when (format) {
-      DocumentFormat.EPUB -> Epub.convert(input, workDir)
-      DocumentFormat.DOCX -> chaptersToFiles(Docx.chapters(input), workDir, null, null)
-      DocumentFormat.TXT -> chaptersToFiles(PlainText.chapters(input().readText()), workDir, null, null)
-      DocumentFormat.MARKDOWN -> chaptersToFiles(Markdown.chapters(input().readText()), workDir, null, null)
-      DocumentFormat.RTF -> chaptersToFiles(PlainText.chapters(Rtf.toText(input().readText(Charsets.ISO_8859_1))), workDir, null, null)
-      DocumentFormat.HTML -> {
-        val html = stripScripts(input().readText())
-        val title = Regex("<title[^>]*>(.*?)</title>", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1)?.trim()
-        chaptersToFiles(listOf(TextChapter(title ?: fallbackTitle, html, isHtml = true)), workDir, title, null)
-      }
-      DocumentFormat.PDF, DocumentFormat.DOC -> error("$format is not converted to chapters")
+  ): ConvertedBook = when (format) {
+    DocumentFormat.EPUB -> Epub.convert(files)
+    DocumentFormat.DOCX -> toBook(Docx.chapters(input))
+    DocumentFormat.TXT -> toBook(PlainText.chapters(input().readText()))
+    DocumentFormat.MARKDOWN -> toBook(Markdown.chapters(input().readText()))
+    DocumentFormat.RTF -> toBook(PlainText.chapters(Rtf.toText(input().readText(Charsets.ISO_8859_1))))
+    DocumentFormat.HTML -> {
+      val html = stripScripts(input().readText())
+      val title = Regex("<title[^>]*>(.*?)</title>", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1)?.trim()
+      toBook(listOf(TextChapter(title ?: fallbackTitle, html, isHtml = true)), title)
     }
+    DocumentFormat.PDF, DocumentFormat.DOC -> error("$format is not converted to chapters")
   }
 
   internal data class TextChapter(
@@ -60,19 +52,15 @@ internal object DocumentConverter {
     val isHtml: Boolean = false,
   )
 
-  private fun chaptersToFiles(
+  private fun toBook(
     chapters: List<TextChapter>,
-    workDir: File,
-    title: String?,
-    author: String?,
-  ): DocumentManifest {
-    val manifestChapters = chapters.mapIndexed { index, chapter ->
-      val name = "chapter_%04d.html".format(index)
-      val body = if (chapter.isHtml) chapter.body else chapter.body
-      File(workDir, name).writeText(if (chapter.isHtml) body else htmlPage(chapter.title, body))
-      ManifestChapter(chapter.title, name)
-    }
-    return DocumentManifest(title = title, author = author, chapters = manifestChapters, coverFile = null)
+    title: String? = null,
+  ): ConvertedBook {
+    val named = chapters.mapIndexed { index, chapter -> "chapter_%04d.html".format(index) to chapter }
+    return ConvertedBook(
+      manifest = DocumentManifest(title, author = null, chapters = named.map { (name, chapter) -> ManifestChapter(chapter.title, name) }, coverFile = null),
+      chapters = named.associate { (name, chapter) -> name to if (chapter.isHtml) chapter.body else htmlPage(chapter.title, chapter.body) },
+    )
   }
 
   fun htmlPage(
@@ -96,52 +84,32 @@ internal object DocumentConverter {
 
   private fun InputStream.readText(charset: java.nio.charset.Charset = Charsets.UTF_8): String = use { it.readBytes().toString(charset) }
 
-  /** EPUB: unzip, read the package file, follow the spine. */
+  /** EPUB: read the package file, follow the spine. */
   private object Epub {
-    fun convert(
-      input: () -> InputStream,
-      workDir: File,
-    ): DocumentManifest {
-      val root = workDir.canonicalFile
-      ZipInputStream(input()).use { zip ->
-        while (true) {
-          val entry = zip.nextEntry ?: break
-          val target = File(root, entry.name).canonicalFile
-          // Refuse entries that point outside the work directory.
-          if (!target.path.startsWith(root.path + File.separator)) continue
-          if (entry.isDirectory) {
-            target.mkdirs()
-          } else {
-            target.parentFile?.mkdirs()
-            target.outputStream().use { zip.copyTo(it) }
-          }
-        }
-      }
-      val opfPath = File(root, "META-INF/container.xml").takeIf { it.exists() }?.let { container ->
-        Regex("full-path\\s*=\\s*[\"']([^\"']+)[\"']").find(container.readText())?.groupValues?.get(1)?.let(EpubChapters::decodeHref)
+    fun convert(files: BookFiles): ConvertedBook {
+      fun text(path: String) = files.read(path)?.toString(Charsets.UTF_8)
+      val opfPath = text("META-INF/container.xml")?.let { container ->
+        Regex("full-path\\s*=\\s*[\"']([^\"']+)[\"']").find(container)?.groupValues?.get(1)?.let(EpubChapters::decodeHref)
       } ?: error("EPUB has no container.xml")
       val opfDir = opfPath.substringBeforeLast('/', "")
-      val opf = parseOpf(File(root, opfPath).readText())
-      val spine = opf.spine.map { EpubChapters.resolve(opfDir, it) }.filter { File(root, it).isFile }
+      val opf = parseOpf(checkNotNull(text(opfPath)) { "EPUB has no package file" })
+      val spine = opf.spine.map { EpubChapters.resolve(opfDir, it) }.filter { it in files }
       val toc = listOfNotNull(opf.navHref, opf.ncxHref).firstNotNullOfOrNull { href ->
         val path = EpubChapters.resolve(opfDir, href)
-        File(root, path).takeIf { it.isFile }?.let { EpubChapters.tocEntries(it.readText(), path) }
+        text(path)?.let { EpubChapters.tocEntries(it, path) }
           ?.takeIf { entries -> entries.any { it.path in spine } }
       }.orEmpty()
       val cleaned = mutableMapOf<String, String>()
+      val joined = mutableMapOf<String, String>()
       val chapters = EpubChapters.build(
         spine = spine,
         toc = toc,
-        read = { path ->
-          cleaned.getOrPut(path) {
-            val file = File(root, path)
-            stripScripts(file.readText()).also(file::writeText)
-          }
-        },
-        write = { path, text -> File(root, path).writeText(text) },
+        read = { path -> cleaned.getOrPut(path) { stripScripts(text(path).orEmpty()) } },
+        write = { path, html -> joined[path] = html },
       )
-      val cover = opf.coverHref?.let { File(root, EpubChapters.resolve(opfDir, it)) }?.takeIf { it.exists() }?.relativeTo(root)?.path
-      return DocumentManifest(opf.title, opf.author, chapters, cover, opf.description, version = DocumentManifest.CURRENT_VERSION)
+      val cover = opf.coverHref?.let { EpubChapters.resolve(opfDir, it) }?.takeIf { it in files }
+      val manifest = DocumentManifest(opf.title, opf.author, chapters, cover, opf.description, version = DocumentManifest.CURRENT_VERSION)
+      return ConvertedBook(manifest, joined)
     }
 
     private data class Opf(

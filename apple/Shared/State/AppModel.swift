@@ -1,4 +1,5 @@
 #if os(macOS)
+import UniformTypeIdentifiers
 import AppKit
 #else
 import UIKit
@@ -156,22 +157,55 @@ final class AppModel {
         #endif
     }
 
+    /// The books in Completed. An audiobook made from an e-book counts with it as one book.
+    var booksRead: Int {
+        let read = books.filter { player.marks[$0.url.path]?.completed == true }
+        return Set(read.map { ($0.source ?? $0.url).path }).count
+    }
+
     init() {
         LibraryLayout.migrate(in: .standard)
+        ArtworkStyle.migrate(in: .standard)
         let stored = UserDefaults.standard.string(forKey: Keys.selection)
         let mode = UserDefaults.standard.string(forKey: PreferenceKey.libraries).flatMap(LibraryMode.init) ?? .audio
         selection = mode == .ebooks || (mode == .remember && stored == AppDestination.ebooks.rawValue) ? .ebooks : .audio
         folders = BookFolder.loadAll()
     }
 
+    /// Folders, and every kind of file that Raven can open as one book.
+    static let importTypes: [UTType] = [.folder, .audio, .mpeg4Movie]
+        + ImportFormat.allCases.flatMap(\.extensions).compactMap { UTType(filenameExtension: $0) }
+
+    /// Why a chosen file cannot become a book, or nil when it can.
+    nonisolated static func problem(with url: URL, formats: Int) -> String? {
+        let ext = url.pathExtension
+        if SharedCore.isAudioFile(url) || ImportFormat.allows(ext, mask: formats) { return nil }
+        if ImportFormat.allows(ext, mask: ImportFormat.all) {
+            return "\(url.lastPathComponent): this format is turned off in Settings."
+        }
+        return "\(url.lastPathComponent): Raven cannot open this kind of file."
+    }
+
+    /// Adds folders of books, and single files that are one book each.
     func addFolders(_ urls: [URL]) {
+        let formats = UserDefaults.standard.object(forKey: PreferenceKey.formats) as? Int ?? ImportFormat.all
+        var problems = [String]()
         for url in urls where !folders.contains(where: { $0.url == url }) {
+            let isFolder = url.isFolderOnDisk
+            if !isFolder {
+                if books.contains(where: { $0.url == url }) { continue }
+                if let problem = Self.problem(with: url, formats: formats) {
+                    problems.append(problem)
+                    continue
+                }
+            }
             guard let folder = BookFolder(url: url) else {
-                errorMessage = "Couldn’t access \(url.lastPathComponent). Choose the folder again."
+                problems.append("Couldn’t access \(url.lastPathComponent). Choose it again.")
                 continue
             }
             folders.append(folder)
         }
+        if !problems.isEmpty { errorMessage = problems.joined(separator: "\n") }
         BookFolder.saveAll(folders)
     }
 
@@ -186,7 +220,16 @@ final class AppModel {
     }
 }
 
-/// A folder the person chose. A security-scoped bookmark keeps access across launches.
+extension URL {
+    /// Asks the disk, because the address of a folder does not always end in a slash.
+    var isFolderOnDisk: Bool {
+        let scoped = startAccessingSecurityScopedResource()
+        defer { if scoped { stopAccessingSecurityScopedResource() } }
+        return (try? resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? hasDirectoryPath
+    }
+}
+
+/// A folder, or a single file, that the person chose. A security-scoped bookmark keeps access across launches.
 struct BookFolder: Identifiable, Hashable {
     let id: UUID
     let url: URL

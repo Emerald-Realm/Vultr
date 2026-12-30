@@ -24,7 +24,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import voice.core.ui.RavenSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -112,7 +112,7 @@ fun ConvertToAudiobookSheet(
     if (consented) savedVoices.firstOrNull { it.key == voiceKey }?.let { graph.enginePool.warm(it) }
   }
 
-  ModalBottomSheet(
+  RavenSheet(
     onDismissRequest = onDismiss,
     containerColor = RavenTheme.colors.bgMain,
     contentColor = RavenTheme.colors.title,

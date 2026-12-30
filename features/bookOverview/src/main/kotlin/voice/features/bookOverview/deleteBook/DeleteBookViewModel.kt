@@ -1,16 +1,22 @@
 package voice.features.bookOverview.deleteBook
 
 import android.app.Application
+import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
+import androidx.core.net.toFile
 import androidx.documentfile.provider.DocumentFile
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import voice.core.data.BookId
 import voice.core.data.toUri
 import voice.core.logging.api.Logger
+import voice.core.scanner.LibraryRemoval
 import voice.core.scanner.MediaScanTrigger
 import voice.features.bookOverview.bottomSheet.BottomSheetItem
 import voice.features.bookOverview.bottomSheet.BottomSheetItemViewModel
@@ -21,6 +27,7 @@ import voice.features.bookOverview.di.BookOverviewScope
 class DeleteBookViewModel(
   private val application: Application,
   private val mediaScanTrigger: MediaScanTrigger,
+  private val libraryRemoval: LibraryRemoval,
 ) : BottomSheetItemViewModel {
 
   private val scope = MainScope()
@@ -67,15 +74,20 @@ class DeleteBookViewModel(
     if (state != null) {
       check(state.confirmButtonEnabled)
       scope.launch {
-        val uri = state.id.toUri()
-        val documentFile = DocumentFile.fromSingleUri(application, uri)
-        scope.launch {
-          documentFile?.delete()
-          mediaScanTrigger.scan(restartIfScanning = true)
-        }
+        val root = bookRoot(state.id.toUri())
+        val onlyOtherFilesLeft = withContext(Dispatchers.IO) { root != null && !root.deleteBookAudio() && !root.hasAudio() }
+        // A folder that stays would come back as an empty book at the next scan.
+        if (onlyOtherFilesLeft) libraryRemoval.remove(state.id)
+        mediaScanTrigger.scan(restartIfScanning = true)
       }
     }
     _state.value = null
+  }
+
+  private fun bookRoot(uri: Uri): DocumentFile? = when {
+    uri.scheme == "file" -> DocumentFile.fromFile(uri.toFile())
+    DocumentsContract.isTreeUri(uri) -> DocumentFile.fromTreeUri(application, uri)
+    else -> DocumentFile.fromSingleUri(application, uri)
   }
 }
 

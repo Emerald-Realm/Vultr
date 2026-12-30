@@ -44,6 +44,9 @@ internal fun BookPlayView(
   onCloseClick: () -> Unit,
   onCurrentChapterClick: () -> Unit,
   onBookDetailsClick: () -> Unit,
+  captionsOpen: Boolean,
+  onCaptionsClick: (() -> Unit)?,
+  captions: @Composable (Modifier) -> Unit,
   snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
   val speedText = formatSpeed(viewState.playbackSpeed)
@@ -70,6 +73,8 @@ internal fun BookPlayView(
           sleepTimerState = viewState.sleepTimerState,
           onSpeedClick = onSpeedChangeClick,
           onBookmarksClick = onBookmarkClick,
+          captionsOpen = captionsOpen,
+          onCaptionsClick = onCaptionsClick,
           onHistoryClick = onHistoryClick,
           onSleepClick = onSleepTimerClick,
           modifier = Modifier.navigationBarsPadding(),
@@ -94,6 +99,9 @@ internal fun BookPlayView(
         onSleepTimerClick = onSleepTimerClick,
         useLandscapeLayout = useLandscapeLayout,
         speedText = speedText,
+        captionsOpen = captionsOpen,
+        onCaptionsClick = onCaptionsClick,
+        captions = captions,
       )
     },
   )
@@ -125,6 +133,9 @@ private fun BookPlayPreview(
       onCloseClick = {},
       onCurrentChapterClick = {},
       onBookDetailsClick = {},
+      captionsOpen = false,
+      onCaptionsClick = {},
+      captions = {},
       useLandscapeLayout = false,
     )
   }

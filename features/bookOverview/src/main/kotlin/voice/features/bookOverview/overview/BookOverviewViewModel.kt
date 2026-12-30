@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import voice.core.common.comparator.sortedNaturally
 import voice.core.data.Book
-import voice.core.data.listening.displayBadge
 import voice.core.data.BookId
 import voice.core.data.GridMode
 import voice.core.data.repo.BookContentRepo
@@ -52,9 +51,6 @@ import voice.navigation.Navigator
 @Inject
 class BookOverviewViewModel(
     private val repo: BookRepository,
-    @voice.core.data.store.ReaderProfileStore
-    private val readerProfileStore: DataStore<voice.core.data.ReaderProfile>,
-    private val listeningStatsRepo: voice.core.data.repo.ListeningStatsRepo,
     @voice.core.data.store.InterfacePreferencesStore
     private val interfaceStore: DataStore<voice.core.data.InterfacePreferences>,
     private val mediaScanner: MediaScanTrigger,
@@ -89,7 +85,7 @@ class BookOverviewViewModel(
     internal fun state(): BookOverviewViewState {
         val preferences by remember {
             interfaceStore.data
-        }.collectAsState(initial = voice.core.data.InterfacePreferences(mode = voice.core.data.InterfaceMode.MINIMAL))
+        }.collectAsState(initial = voice.core.ui.LocalInterfacePreferences.current)
         val playState =
             remember { playStateManager.flow }
                 .collectAsState(initial = PlayStateManager.PlayState.Paused)
@@ -114,19 +110,13 @@ class BookOverviewViewModel(
             remember { gridModeStore.data }
                 .collectAsState(initial = null)
                 .value
-                ?: return BookOverviewViewState.Loading
+                ?: return BookOverviewViewState.Loading.copy(interfacePreferences = preferences)
         val selectedCategoryIndex =
             remember { selectedCategoryStore.data }
                 .collectAsState(initial = null)
                 .value
-                ?: return BookOverviewViewState.Loading
+                ?: return BookOverviewViewState.Loading.copy(interfacePreferences = preferences)
 
-        val listeningStats by remember { listeningStatsRepo.stats }.collectAsState(
-            initial =
-                voice.core.data.listening
-                    .ListeningStats(),
-        )
-        val readerProfile by remember { readerProfileStore.data }.collectAsState(voice.core.data.ReaderProfile())
         val noBooks = !scannerActive && books.isEmpty()
 
         // Row = list, 2×2 Grid = 2 columns, 3×3 Grid = 3 columns.
@@ -150,9 +140,6 @@ class BookOverviewViewModel(
 
         return BookOverviewViewState(
             interfacePreferences = preferences,
-            readerLevel = voice.core.data.listening.ListeningProgress(listeningStats.lifetimeListenedMs).level,
-            readerBadge = readerProfile.displayBadge(listeningStats.lifetimeListenedMs),
-            readerBadgeEarned = listeningStats.lifetimeListenedMs >= voice.core.data.listening.LISTENING_HOUR_MS,
             layoutMode = layoutMode,
             gridColumns = gridColumns,
             currentBookId = currentBookId,

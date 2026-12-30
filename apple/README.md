@@ -25,11 +25,11 @@ The search field sits at the top of the sidebar. Each page shows its title in la
 
 Compact iPhone windows use a bottom tab bar instead.
 
-On the Mac, Command-1 to Command-4 open the sidebar places, and Command-comma opens Settings. Command-O adds a book folder. You can also drop a folder on the window.
+On the Mac, Command-1 to Command-4 open the sidebar places, and Command-comma opens Settings. Command-O adds book folders or single files. You can also drop folders and files on the window.
 
 ## Library and playback
 
-Use Command-F to search the selected library, Command-O to add a folder, and Command-R to refresh it. Each top-level audio file is a book. Each subfolder groups its audio files into one book in natural track order. On macOS, e-books open inside Raven. Use Settings → Appearance to pick Default or Minimal mode, a layout, and separate or combined libraries. Drag the sidebar edge to resize it or double-click to reset it.
+Use Command-F to search the selected library, Command-O to add folders or files, and Command-R to refresh it. Each file that you choose is one book. In a folder, each top-level audio file is a book. Each subfolder groups its audio files into one book in natural track order. On macOS, e-books open inside Raven. Use Settings → Appearance to pick Default or Minimal mode, a layout, and separate or combined libraries. Drag the sidebar edge to resize it or double-click to reset it.
 
 The Mac reader uses the same Kotlin EPUB chapter assembly and sentence splitting as Android. Choose a chapter from the reader menu. Open Display for paper colors, typography, page turning, spacing and read-along options. A blank page with the next chapter title separates chapters. Raven saves the line at the top of the page, so a book opens again at the same line. A bar on the cover shows how much of the book you read. PDF files offer the original page and a text view.
 
@@ -37,7 +37,7 @@ Raven follows the EPUB navigation document or the book’s NCX table of contents
 
 The arrow menu beside the status filters controls sorting, layout, and column count. Auto adapts to the content width. Choose one through eight columns to set a preferred count. Narrow windows temporarily use fewer columns to keep covers readable. Row always shows one book per line.
 
-Wood Shelf keeps the original cover proportions within the same limits as Android. Wood Shelf and Adaptive Shelf show a shaded spine along the left edge. The same binding appears in folder previews, Book Details and Now Playing, regardless of the active library layout.
+Wood Shelf keeps the original cover proportions within the same limits as Android. Settings → Artwork sets how covers look in every layout, folder previews, Book Details, Now Playing and the mini player. Choose Book spine, Disc or Vinyl, or turn off Styled covers for plain images. The Android app has the same section.
 
 Use Make audiobook to select a voice and chapters. Raven writes one local AAC file per chapter and timing data to Application Support. Select Without audio to continue a partial conversion. Double-click a sentence with available audio to listen from there. The reader reflows text without the original document styling.
 

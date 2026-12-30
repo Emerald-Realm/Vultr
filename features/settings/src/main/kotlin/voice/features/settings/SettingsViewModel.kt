@@ -128,6 +128,18 @@ class SettingsViewModel(
         dialog.value = null
     }
 
+    override fun onArtworkStyleRowClick() {
+        dialog.value = SettingsViewState.Dialog.Artwork
+    }
+
+    override fun setArtwork(
+        style: voice.core.data.ArtworkStyle,
+        rotateDisc: Boolean,
+    ) {
+        mainScope.launch { interfacePreferencesStore.updateData { it.copy(artworkStyle = style, rotateDisc = rotateDisc) } }
+        dialog.value = null
+    }
+
     override fun close() {
         navigator.goBack()
     }

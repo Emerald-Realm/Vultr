@@ -18,7 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import voice.core.ui.RavenSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -56,7 +56,7 @@ internal fun ReaderSettingsSheet(
   fun update(transform: (ReadingSettings) -> ReadingSettings) = onChange(transform(settings), state.bookOnly)
   var more by rememberSaveable { mutableStateOf(false) }
 
-  ModalBottomSheet(
+  RavenSheet(
     onDismissRequest = onDismiss,
     containerColor = RavenTheme.colors.bgMain,
     contentColor = RavenTheme.colors.title,

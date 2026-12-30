@@ -152,12 +152,13 @@ sealed interface Destination {
         override val trackingName: String get() = "EbookImportSettings"
     }
 
-    /** Books found in [folders], each with a tick, before they are imported. */
+    /** Books found in [folders], or the picked [files], each with a tick, before they are imported. */
     @Serializable
     data class ImportBooks(
         val folders: List<String>,
         val onlyNew: Boolean,
         val next: ImportNext,
+        val files: List<String> = emptyList(),
     ) : Compose {
         override val trackingName: String get() = "ImportBooks"
     }

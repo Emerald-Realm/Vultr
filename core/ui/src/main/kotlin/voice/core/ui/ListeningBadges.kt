@@ -13,13 +13,16 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import voice.core.data.listening.ListeningAchievement
+import voice.core.data.listening.ListeningProgress
 
-fun badgeAsset(badge: ListeningAchievement, withHours: Boolean = false): String =
-    "badges/badge_${badge.ordinal}_${if (withHours) "hours" else "plain"}.png"
+/** The front of the 3D badge as a picture. scripts/badges/pictures.py makes it. */
+fun badgeAsset(badge: ListeningAchievement): String = "badges3d/badge_${badge.ordinal}.webp"
 
 fun badgeColor(badge: ListeningAchievement): Color = when (badge.ordinal % 3) {
     0 -> Color(0xFFD546A4)
@@ -31,17 +34,40 @@ fun badgeColor(badge: ListeningAchievement): Color = when (badge.ordinal % 3) {
 fun BadgeImage(
     badge: ListeningAchievement,
     modifier: Modifier = Modifier,
-    withHours: Boolean = false,
     earned: Boolean = true,
 ) {
     AsyncImage(
-        model = "file:///android_asset/${badgeAsset(badge, withHours)}",
-        contentDescription = if (withHours) "${badge.title}, ${badge.hours} hours" else badge.title,
+        model = "file:///android_asset/${badgeAsset(badge)}",
+        contentDescription = badge.title,
         modifier = modifier,
         contentScale = ContentScale.Fit,
         colorFilter = if (earned) null else ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }),
         alpha = if (earned) 1f else .5f,
     )
+}
+
+/** The listener's badge and time. The app loads it once, so every page shows it from its first frame. */
+data class ReaderBadge(
+    val badge: ListeningAchievement,
+    val listenedMs: Long,
+)
+
+/** Null only until the saved profile is read at the start of the app. */
+val LocalReaderBadge = compositionLocalOf<ReaderBadge?> { null }
+
+/** The listener's badge at the end of a library header. It opens the profile. */
+@Composable
+fun BadgeButton(onClick: () -> Unit) {
+    val reader = LocalReaderBadge.current
+    if (reader == null) {
+        // The badge keeps its space, so the other icons do not move.
+        Spacer(Modifier.size(40.dp))
+        return
+    }
+    val level = ListeningProgress(reader.listenedMs).level
+    IconButton(onClick = onClick, modifier = Modifier.size(40.dp).semantics { contentDescription = "Profile, level $level" }) {
+        BadgeImage(reader.badge, Modifier.size(28.dp), earned = reader.badge.isEarned(reader.listenedMs))
+    }
 }
 
 @Composable
@@ -51,7 +77,7 @@ fun AchievementUnlockedSheet(
     onDisplayBadge: (ListeningAchievement) -> Unit,
 ) {
     val badge = badges.last()
-    ModalBottomSheet(
+    RavenSheet(
         onDismissRequest = onDismiss,
         containerColor = RavenTheme.colors.bgMain,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -63,13 +89,13 @@ fun AchievementUnlockedSheet(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                BadgeImage(badge, Modifier.size(130.dp))
+                voice.core.ui.badge.Badge3D(badge, Modifier.size(width = 190.dp, height = 200.dp))
                 Text("New achievement!", style = MaterialTheme.typography.headlineSmall)
                 Text(badge.title, color = badgeColor(badge), style = MaterialTheme.typography.titleLarge)
-                Text("Congratulations — ${badge.hours} hours of listening!", style = MaterialTheme.typography.bodyMedium)
+                Text("Congratulations — ${badge.hours} ${if (badge.hours == 1) "hour" else "hours"} of reading and listening!", style = MaterialTheme.typography.bodyMedium)
                 if (badges.size > 1) Text("${badges.size} badges earned", color = RavenTheme.colors.caption)
                 Button(onClick = { onDisplayBadge(badge) }, modifier = Modifier.fillMaxWidth()) { Text("Use this badge") }
-                TextButton(onClick = onDismiss) { Text("Keep listening") }
+                TextButton(onClick = onDismiss) { Text("Keep going") }
             }
         }
     }

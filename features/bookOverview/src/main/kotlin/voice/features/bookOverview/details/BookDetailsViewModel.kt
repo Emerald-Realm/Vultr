@@ -173,13 +173,15 @@ private fun Book.toDetailsViewState(
   chapters = run {
     val currentChapterIndex = content.currentChapterIndex
     val currentMarkStartMs = currentMark.startMs
+    // Each file starts at zero, so the times count from the start of the book.
+    val fileStarts = chapters.runningFold(0L) { start, chapter -> start + chapter.duration }
     chapters.flatMapIndexed { chapterIndex, chapter ->
       chapter.chapterMarks.map { mark ->
         BookDetailsViewState.ChapterViewState(
           number = 0,
           chapterId = chapter.id,
           title = mark.name ?: chapter.name ?: content.name,
-          time = formatTime(mark.startMs),
+          time = formatTime(fileStarts[chapterIndex] + mark.startMs),
           startMs = mark.startMs,
           isCompleted = chapterIndex < currentChapterIndex ||
             (chapterIndex == currentChapterIndex && mark.startMs < currentMarkStartMs),

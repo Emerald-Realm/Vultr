@@ -150,6 +150,12 @@ private fun Settings(
                     trailing = SettingsRowTrailing.Dots,
                     onClick = { listener.onLayoutRowClick() },
                 )
+                SettingsRow(
+                    label = "Artwork",
+                    value = viewState.interfacePreferences.artworkStyle.label,
+                    trailing = SettingsRowTrailing.Dots,
+                    onClick = listener::onArtworkStyleRowClick,
+                )
             }
 
             // Playback
@@ -284,7 +290,7 @@ private fun SettingsProfileHeader(
             Text("${viewState.level}/1000", fontSize = 12.sp, color = RavenTheme.colors.caption)
         }
         Text(
-            text = if (viewState.isMaxLevel) "Maximum level reached" else "${viewState.level} of 1,000 listening hours",
+            text = if (viewState.isMaxLevel) "Maximum level reached" else "${viewState.level} of 1,000 hours",
             modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
             fontSize = 11.sp,
             color = RavenTheme.colors.caption,
@@ -304,7 +310,7 @@ private fun SettingsProfileHeader(
             SettingsStatTile(
                 modifier = Modifier.weight(1f),
                 icon = UiR.drawable.ic_mage_clock_fill,
-                label = "Hours Listened",
+                label = "Hours Spent",
                 value = viewState.listenedHours.toString(),
                 tint = Color(0xFFEE46BC),
             )
@@ -452,6 +458,15 @@ private fun Dialog(
 
         SettingsViewState.Dialog.Mode -> {
             InterfaceModeDialog(viewState.interfacePreferences.mode, listener::setInterfaceMode, listener::dismissDialog)
+        }
+
+        SettingsViewState.Dialog.Artwork -> {
+            ArtworkStyleDialog(
+                selected = viewState.interfacePreferences.artworkStyle,
+                rotateDisc = viewState.interfacePreferences.rotateDisc,
+                onSave = listener::setArtwork,
+                onDismiss = listener::dismissDialog,
+            )
         }
 
         SettingsViewState.Dialog.Layout -> {

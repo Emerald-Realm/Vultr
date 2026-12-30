@@ -8,7 +8,6 @@ struct ProfileScreen: View {
     @AppStorage(PreferenceKey.profileBadge) private var selectedBadgeId = ""
     @State private var inspecting: ListeningSummary.Badge?
     @State private var sharing = false
-    private var bookCount: Int { model.books.count }
 
     private var summary: ListeningSummary {
         SharedCore.listeningProgress(listenedMs: model.player.listenedMs, selectedBadgeId: selectedBadgeId.isEmpty ? nil : selectedBadgeId)
@@ -34,7 +33,7 @@ struct ProfileScreen: View {
         }
         .sheet(isPresented: $sharing) {
             ListeningShareSheet(summary: summary, time: model.player.listenedMs,
-                                finished: model.player.marks.values.filter(\.completed).count)
+                                finished: model.booksRead)
         }
     }
 
@@ -71,8 +70,8 @@ struct ProfileScreen: View {
 
     @ViewBuilder
     private func statCards(_ summary: ListeningSummary, time: String) -> some View {
-        StatCard(label: "Listening time", value: time)
-        StatCard(label: "Books in library", value: "\(bookCount)")
+        StatCard(label: "Hours Spent", value: time)
+        StatCard(label: "Books Read", value: "\(model.booksRead)")
         StatCard(label: "Badges earned", value: "\(summary.badges.filter(\.earned).count) of \(summary.badges.count)")
     }
 

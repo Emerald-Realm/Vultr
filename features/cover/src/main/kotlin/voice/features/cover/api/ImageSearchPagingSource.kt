@@ -27,30 +27,34 @@ internal class ImageSearchPagingSource(
       )
     }
     return try {
-      val searchParams = params.key ?: freshSearchParams()
-        ?: return LoadResult.Error(IOException("No params"))
+      val page = searchImages(params.key)
+      if (params.key == null && page?.data.isNullOrEmpty()) {
+        LoadResult.Page(data = api.bookCovers(query), prevKey = null, nextKey = null)
+      } else {
+        page ?: LoadResult.Error(IOException("No params"))
+      }
+    } catch (e: Exception) {
+      if (e.isExpected()) LoadResult.Error(e) else throw e
+    }
+  }
 
+  /** Null when the image search is unavailable; it sometimes refuses automated requests. */
+  private suspend fun searchImages(key: ImageSearchParams?): LoadResult.Page<ImageSearchParams, SearchResponse.ImageResult>? = try {
+    (key ?: freshSearchParams())?.let { searchParams ->
       val response = api.search(
         query = query,
         auth = searchParams.auth,
         url = searchParams.url,
       )
-      val nextKey = if (response.next != null) {
-        ImageSearchParams(url = response.next, auth = searchParams.auth)
-      } else {
-        null
-      }
       LoadResult.Page(
         prevKey = null,
-        nextKey = nextKey,
+        nextKey = response.next?.let { ImageSearchParams(url = it, auth = searchParams.auth) },
         data = response.results,
       )
-    } catch (e: Exception) {
-      if (e is HttpException || e is IOException || e is SerializationException) {
-        LoadResult.Error(e)
-      } else {
-        throw e
-      }
     }
+  } catch (e: Exception) {
+    if (e.isExpected()) null else throw e
   }
+
+  private fun Exception.isExpected() = this is HttpException || this is IOException || this is SerializationException
 }

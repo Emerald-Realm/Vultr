@@ -1,5 +1,6 @@
 package voice.features.bookOverview.views
 
+import voice.core.ui.RavenSheet
 import voice.core.ui.pressClickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -35,7 +36,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import voice.core.data.*
+import voice.core.ui.BookArtwork
 import voice.core.ui.DesignIcon
+import voice.core.ui.artworkRatio
 import voice.core.ui.WoodPanel
 import voice.core.ui.RavenTheme
 import voice.features.bookOverview.overview.BookOverviewItemViewState
@@ -46,9 +49,6 @@ internal fun DefaultLibraryHeader(
     prefs: InterfacePreferences,
     onSort: (LibrarySort, Boolean) -> Unit,
     onProfile: () -> Unit,
-    level: Int,
-    badge: voice.core.data.listening.ListeningAchievement,
-    badgeEarned: Boolean,
 ) {
     var sorting by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -60,17 +60,12 @@ internal fun DefaultLibraryHeader(
         IconButton(onClick = { navigator.goTo(voice.navigation.Destination.LibrarySearch) }, modifier = Modifier.size(40.dp)) {
             Icon(painterResource(UiR.drawable.ic_mage_search), "Search", Modifier.size(24.dp), tint = RavenTheme.colors.title)
         }
-        IconButton(
-            onClick = onProfile,
-            modifier = Modifier.size(40.dp).semantics { contentDescription = "Profile, level $level" },
-        ) {
-            voice.core.ui.BadgeImage(badge, Modifier.size(28.dp), earned = badgeEarned)
-        }
+        voice.core.ui.BadgeButton(onProfile)
     }
     if (sorting) {
         var sort by remember { mutableStateOf(prefs.sort) }
         var descending by remember { mutableStateOf(prefs.descending) }
-        ModalBottomSheet(onDismissRequest = {
+        RavenSheet(onDismissRequest = {
             sorting = false
         }, containerColor = RavenTheme.colors.bgMain, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(
@@ -327,44 +322,21 @@ private fun DefaultBook(
         }
     }
     val cover: @Composable (Modifier) -> Unit = { modifier ->
-        Box(modifier.shadow(5.dp, shape).clip(shape)) {
-            AsyncImage(
-                book.cover?.file,
-                book.name,
-                Modifier.fillMaxSize(),
-                placeholder = painterResource(UiR.drawable.album_art),
-                error = painterResource(UiR.drawable.album_art),
-                contentScale = ContentScale.Crop,
-                onSuccess = { result ->
-                    val image = result.result.drawable
-                    if (image.intrinsicWidth > 0 && image.intrinsicHeight > 0) {
-                        coverAspect = (image.intrinsicWidth.toFloat() / image.intrinsicHeight).coerceIn(.6f, 1.2f)
-                    }
-                },
-            )
-            if (layout == LibraryLayout.WOOD_SHELF || layout == LibraryLayout.ADAPTIVE_SHELF) {
-                Box(
-                    Modifier
-                        .fillMaxHeight()
-                        .padding(start = 7.dp)
-                        .width(2.dp)
-                        .background(Color.White.copy(alpha = .35f)),
-                )
-                Box(
-                    Modifier
-                        .fillMaxHeight()
-                        .width(
-                            8.dp,
-                        ).background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    Color.Black.copy(alpha = .3f),
-                                    Color.White.copy(alpha = .4f),
-                                    Color.Black.copy(alpha = .15f),
-                                    Color.Transparent,
-                                ),
-                            ),
-                        ),
+        Box(modifier) {
+            BookArtwork(Modifier.fillMaxSize(), corner = if (card) 14.dp else 4.dp, elevation = 5.dp) { artwork ->
+                AsyncImage(
+                    book.cover?.file,
+                    book.name,
+                    artwork,
+                    placeholder = painterResource(UiR.drawable.album_art),
+                    error = painterResource(UiR.drawable.album_art),
+                    contentScale = ContentScale.Crop,
+                    onSuccess = { result ->
+                        val image = result.result.drawable
+                        if (image.intrinsicWidth > 0 && image.intrinsicHeight > 0) {
+                            coverAspect = (image.intrinsicWidth.toFloat() / image.intrinsicHeight).coerceIn(.6f, 1.2f)
+                        }
+                    },
                 )
             }
             Row(
@@ -410,7 +382,7 @@ private fun DefaultBook(
         }
     } else {
         Column(click.then(if (card) Modifier.background(RavenTheme.colors.bgSecondary, shape).padding(12.dp) else Modifier)) {
-            cover(Modifier.fillMaxWidth().aspectRatio(if (layout == LibraryLayout.WOOD_SHELF) coverAspect else 1f))
+            cover(Modifier.fillMaxWidth().aspectRatio(if (layout == LibraryLayout.WOOD_SHELF) artworkRatio(coverAspect) else 1f))
             if (card) title()
         }
     }

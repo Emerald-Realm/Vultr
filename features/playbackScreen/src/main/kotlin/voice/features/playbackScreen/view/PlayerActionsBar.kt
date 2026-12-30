@@ -36,6 +36,8 @@ internal fun PlayerActionsBar(
   sleepTimerState: BookPlayViewState.SleepTimerViewState,
   onSpeedClick: () -> Unit,
   onBookmarksClick: () -> Unit,
+  captionsOpen: Boolean,
+  onCaptionsClick: (() -> Unit)?,
   onHistoryClick: () -> Unit,
   onSleepClick: () -> Unit,
   modifier: Modifier = Modifier,
@@ -46,7 +48,7 @@ internal fun PlayerActionsBar(
     modifier = modifier
       .fillMaxWidth()
       .then(if (applyNavigationBarsPadding) Modifier.navigationBarsPadding() else Modifier)
-      .padding(horizontal = 24.dp, vertical = 8.dp),
+      .padding(horizontal = 16.dp, vertical = 8.dp),
     horizontalArrangement = Arrangement.SpaceBetween,
     verticalAlignment = Alignment.CenterVertically,
   ) {
@@ -67,6 +69,14 @@ internal fun PlayerActionsBar(
       label = stringResource(id = R.string.player_action_bookmarks),
       onClick = onBookmarksClick,
     )
+    if (onCaptionsClick != null) {
+      ActionItem(
+        painter = painterResource(UiR.drawable.ic_mage_message_dots),
+        label = stringResource(id = R.string.player_action_captions),
+        onClick = onCaptionsClick,
+        active = captionsOpen,
+      )
+    }
     ActionItem(
       painter = painterResource(UiR.drawable.ic_mage_clock),
       label = stringResource(id = R.string.history_title),
@@ -104,14 +114,15 @@ private fun ActionItem(
   label: String,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  active: Boolean = false,
 ) {
   val colors = RavenTheme.colors
-  ActionItem(label = label, labelColor = colors.caption, onClick = onClick, modifier = modifier) {
+  ActionItem(label = label, labelColor = if (active) colors.primary else colors.caption, onClick = onClick, modifier = modifier) {
     Icon(
       painter = painter,
-      contentDescription = label,
+      contentDescription = null,
       modifier = Modifier.size(24.dp),
-      tint = colors.title,
+      tint = if (active) colors.primary else colors.title,
     )
   }
 }
@@ -128,7 +139,7 @@ private fun ActionItem(
     modifier = modifier
       .clip(RoundedCornerShape(12.dp))
       .clickable(onClick = onClick)
-      .padding(horizontal = 12.dp, vertical = 8.dp),
+      .padding(horizontal = 8.dp, vertical = 8.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.Center,
   ) {
@@ -142,6 +153,7 @@ private fun ActionItem(
       text = label,
       modifier = Modifier.padding(top = 4.dp),
       fontSize = 12.sp,
+      maxLines = 1,
       letterSpacing = (-0.06).sp,
       color = labelColor,
     )

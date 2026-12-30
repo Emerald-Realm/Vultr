@@ -60,10 +60,10 @@ internal fun periodSummary(
         }
     return PeriodSummary(
         when (period) {
-            ListeningPeriod.TODAY -> "Listening today"
-            ListeningPeriod.WEEK -> "Listening this week"
-            ListeningPeriod.MONTH -> "Listening this month"
-            ListeningPeriod.YEAR -> "Listening this year"
+            ListeningPeriod.TODAY -> "Today"
+            ListeningPeriod.WEEK -> "This week"
+            ListeningPeriod.MONTH -> "This month"
+            ListeningPeriod.YEAR -> "This year"
         },
         eligible.sumOf { it.second },
         values,

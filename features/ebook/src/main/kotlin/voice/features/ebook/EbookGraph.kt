@@ -13,6 +13,8 @@ import voice.navigation.Navigator
 interface EbookGraph {
   val ebookRepository: EbookRepository
   val ebookPreferences: EbookPreferences
+  val readingTime: ReadingTime
+  val readingHistory: ReadingHistory
   val audiobookConverter: AudiobookConverter
   val ebookNavigator: Navigator
   val modelInstaller: voice.features.ebook.voices.ModelInstaller
@@ -20,6 +22,8 @@ interface EbookGraph {
   val voicePreviewer: voice.features.ebook.voices.VoicePreviewer
   val sampleCache: voice.features.ebook.voices.SampleCache
   val enginePool: voice.features.ebook.voices.EnginePool
+  val captionSession: voice.features.ebook.captions.CaptionSession
+  val captionStore: voice.features.ebook.captions.CaptionStore
   val folderImporter: FolderImporter
   val descriptionLookup: DescriptionLookup
   val ebookPlayer: voice.core.playback.PlayerController
@@ -85,7 +89,7 @@ interface EbookNavEntries {
   @Provides
   @IntoSet
   fun importBooksEntry(): NavEntryProvider<*> = NavEntryProvider<Destination.ImportBooks> { key ->
-    NavEntry(key) { ImportBooksScreen(key.folders, key.onlyNew, key.next) }
+    NavEntry(key) { ImportBooksScreen(key.folders, key.onlyNew, key.next, key.files) }
   }
 
   @Provides

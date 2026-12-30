@@ -15,7 +15,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ModalBottomSheet
+import voice.core.ui.RavenSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -35,10 +35,10 @@ internal fun SelectChapterDialog(
   dialogState: BookPlayDialogViewState.SelectChapterDialog,
   viewModel: BookPlayViewModel,
 ) {
-  ModalBottomSheet(
+  RavenSheet(
+    tall = true,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     onDismissRequest = { viewModel.dismissDialog() },
-    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
   ) {
     Column(
       modifier = Modifier

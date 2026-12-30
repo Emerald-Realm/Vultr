@@ -41,6 +41,11 @@ class EbookPreferences(context: Context) {
   )
   val sort: StateFlow<EbookSort> = _sort
 
+  /** The library tab the listener used last, so the library opens there again. */
+  internal var category: ReadingCategory
+    get() = ReadingCategory.entries.firstOrNull { it.name == preferences.getString(KEY_CATEGORY, null) } ?: ReadingCategory.NotStarted
+    set(value) = preferences.edit().putString(KEY_CATEGORY, value.name).apply()
+
   /** Folders imported before, checked again by "Check folders for new books". */
   val importedFolders: Set<String> get() = preferences.getStringSet(KEY_FOLDERS, emptySet()).orEmpty()
 
@@ -109,6 +114,7 @@ class EbookPreferences(context: Context) {
     const val KEY_LAST_LIBRARY = "last_library"
     const val KEY_LIBRARY_MODE = "library_mode"
     const val KEY_GUIDE_SEEN = "libraries_guide_seen"
+    const val KEY_CATEGORY = "ebook_category"
     const val KEY_SORT = "ebook_sort"
     const val KEY_FOLDERS = "imported_folders"
     const val KEY_CONVERSION_CONSENT = "conversion_consent_v1"

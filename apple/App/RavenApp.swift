@@ -17,13 +17,12 @@ struct RavenApp: App {
                 .environment(model)
                 .tint(RavenColor.primary)
                 .preferredColorScheme(theme.colorScheme)
-                .fileImporter(isPresented: $model.isImportingFolder, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in
+                .fileImporter(isPresented: $model.isImportingFolder, allowedContentTypes: AppModel.importTypes, allowsMultipleSelection: true) { result in
                     if case .success(let urls) = result { model.addFolders(urls) }
                 }
                 .dropDestination(for: URL.self) { urls, _ in
-                    let folders = urls.filter { $0.hasDirectoryPath }
-                    model.addFolders(folders)
-                    return !folders.isEmpty
+                    model.addFolders(urls)
+                    return !urls.isEmpty
                 }
                 #if os(macOS)
                 .frame(minWidth: 760, minHeight: 520)
@@ -46,7 +45,7 @@ private struct RavenCommands: Commands {
                 .keyboardShortcut(",", modifiers: .command)
         }
         CommandGroup(after: .newItem) {
-            Button("Add Book Folder…") { model.isImportingFolder = true }
+            Button("Add Books…") { model.isImportingFolder = true }
                 .keyboardShortcut("o", modifiers: .command)
             Button("Refresh Library") { Task { await model.refresh() } }
                 .keyboardShortcut("r", modifiers: .command)

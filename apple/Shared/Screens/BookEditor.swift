@@ -70,9 +70,9 @@ struct BookEditor: View {
                 case .replace(let image):
                     Image(decorative: image.preview, scale: 1).resizable().scaledToFill()
                 case .unchanged:
-                    BookCover(book: book, grid: true, showTitle: false)
+                    BookCover(book: book, grid: true, showTitle: false, plain: true)
                 case .original:
-                    BookCover(book: book, grid: true, showTitle: false, original: true)
+                    BookCover(book: book, grid: true, showTitle: false, plain: true, original: true)
                 }
             }
             .frame(width: book.isAudio ? 100 : 75, height: 100)

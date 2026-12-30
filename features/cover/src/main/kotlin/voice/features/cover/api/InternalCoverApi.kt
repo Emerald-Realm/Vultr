@@ -18,4 +18,7 @@ interface InternalCoverApi {
     @Query("vqd")
     auth: String,
   ): SearchResponse
+
+  @GET("https://openlibrary.org/search.json?fields=cover_i&limit=60")
+  suspend fun bookCovers(@Query("q") query: String): BookCoverResponse
 }

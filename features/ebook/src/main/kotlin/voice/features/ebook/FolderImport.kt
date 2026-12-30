@@ -29,10 +29,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,12 +55,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import voice.core.common.rootGraphAs
-import voice.core.data.BookId
 import voice.core.data.audioFileCount
 import voice.core.data.bookRoots
+import voice.core.data.isAudioFileName
 import voice.core.data.ebook.EbookDao
+import voice.core.data.ebook.Libraries
 import voice.core.data.folders.AudiobookFolders
+import voice.core.data.folders.DocumentFileWithUri
 import voice.core.data.folders.FolderType
 import voice.core.data.repo.BookRepository
 import voice.core.documentfile.CachedDocumentFile
@@ -72,7 +79,30 @@ data class FoundBook(
   val name: String,
   val isAudio: Boolean,
   val alreadyImported: Boolean,
+  /** Why Raven cannot import this file, or null when it can. */
+  val problem: String? = null,
+  /** The listener added this audio file on its own before, so the folder must not add it again. */
+  val addedAsFile: Boolean = false,
 )
+
+/** How many books an import added, and the files that Raven could not add, each with the reason. */
+data class ImportOutcome(
+  val added: Int,
+  val failures: List<String>,
+) {
+  operator fun plus(other: ImportOutcome) = ImportOutcome(added + other.added, failures + other.failures)
+}
+
+/** One document has different addresses when it comes from a folder and from the file picker. */
+internal fun sameDocument(
+  first: String,
+  second: String,
+): Boolean {
+  if (first == second) return true
+  fun key(uri: String) = runCatching { Uri.parse(uri).let { it.authority!! to DocumentsContract.getDocumentId(it) } }.getOrNull()
+  val key = key(first) ?: return false
+  return key == key(second)
+}
 
 /** Finds the books in a folder and imports the ones the listener keeps ticked. */
 @Inject
@@ -98,28 +128,112 @@ class FolderImporter(
     val enabled = preferences.enabledFormats.value
     val extensions = enabled.flatMap { repository.extensionsOf(it) }.toSet()
     val excluded = excludedBooks.all()
+    val active = bookRepository.all().map { it.id.value }.toSet()
+    val documents = dao.allDocuments()
 
     // Each folder of audio is one book. A chosen folder that holds audio itself is one book.
     val audio = root.bookRoots().filter { it.isFile || it.audioFileCount() > 0 }.map { book ->
+      val addedAsFile = book.isFile && active.any { it != book.uri && sameDocument(it, book.uri) }
       FoundBook(
         uri = book.uri,
         name = book.displayName(),
         isAudio = true,
-        alreadyImported = book.uri !in excluded && bookRepository.get(BookId(book.uri)) != null,
+        alreadyImported = addedAsFile || book.uri !in excluded && book.uri in active,
+        addedAsFile = addedAsFile,
       )
     }
     val texts = root.walk()
       .filter { it.isFile && it.name?.substringAfterLast('.', "")?.lowercase() in extensions }
       .toList()
       .map { file ->
+        val known = documents.firstOrNull { sameDocument(it.sourceUri, file.uri) }
         FoundBook(
-          uri = file.uri,
+          uri = known?.sourceUri ?: file.uri,
           name = file.name?.substringBeforeLast('.') ?: "Book",
           isAudio = false,
-          alreadyImported = dao.documentBySource(file.uri) != null,
+          alreadyImported = known?.let { inLibrary(it.id) } == true,
         )
       }
     texts + audio
+  }
+
+  /** Sorts the picked files into audiobooks, e-books and files that Raven cannot open. */
+  suspend fun discoverFiles(uris: List<Uri>): List<FoundBook> = withContext(Dispatchers.IO) {
+    val documents = dao.allDocuments()
+    val active = bookRepository.all().map { it.id.value }
+    val excluded = excludedBooks.all()
+    val extensions = DocumentFormat.entries.flatMap { repository.extensionsOf(it) }.toSet()
+    uris.map { uri ->
+      try {
+        context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      } catch (_: SecurityException) {
+        // The provider does not give lasting access; the import reports a file it cannot read.
+      }
+      val address = uri.toString()
+      val fileName = fileFactory.create(address).name ?: uri.lastPathSegment.orEmpty()
+      val extension = fileName.substringAfterLast('.', "").lowercase()
+      val name = fileName.substringBeforeLast('.').ifBlank { "Book" }
+      when {
+        isAudioFileName(fileName) -> {
+          val inLibrary = active.firstOrNull { it !in excluded && sameDocument(it, address) }
+          val skipped = excluded.firstOrNull { sameDocument(it, address) }
+          FoundBook(inLibrary ?: skipped ?: address, name, isAudio = true, alreadyImported = inLibrary != null)
+        }
+        extension in extensions || extension.isEmpty() -> {
+          val known = documents.firstOrNull { sameDocument(it.sourceUri, address) }
+          FoundBook(known?.sourceUri ?: address, name, isAudio = false, alreadyImported = known?.let { inLibrary(it.id) } == true)
+        }
+        else -> FoundBook(address, fileName, isAudio = false, alreadyImported = false, problem = "Raven cannot open .$extension files.")
+      }
+    }
+  }
+
+  /** Imports the picked files that are still ticked. Each audio file is one book. */
+  suspend fun importFiles(
+    found: List<FoundBook>,
+    chosen: Set<String>,
+    onProgress: (Int, Int) -> Unit,
+  ): ImportOutcome = withContext(Dispatchers.IO) {
+    val wanted = found.filter { it.uri in chosen && !it.alreadyImported && it.problem == null }
+    val (audio, texts) = wanted.partition { it.isAudio }
+    val outcome = importTexts(texts, onProgress)
+    if (audio.isEmpty()) return@withContext outcome
+    val excluded = excludedBooks.all()
+    // A book that the listener once unticked in a folder comes back from that folder.
+    val (skipped, new) = audio.partition { it.uri in excluded }
+    excludedBooks.include(skipped.map { it.uri })
+    new.forEach { audiobookFolders.add(Uri.parse(it.uri), FolderType.SingleFile) }
+    val missing = awaitRegistered(new.map { it.uri })
+    mediaScanTrigger.scan(restartIfScanning = true)
+    outcome + ImportOutcome(
+      added = audio.size - missing.size,
+      failures = new.filter { it.uri in missing }.map { "${it.name}: Raven cannot keep access to this file. Copy it to this phone and try again." },
+    )
+  }
+
+  private suspend fun inLibrary(documentId: String) = Libraries.EBOOK in dao.libraries(documentId)
+
+  private suspend fun importTexts(
+    texts: List<FoundBook>,
+    onProgress: (Int, Int) -> Unit,
+  ): ImportOutcome {
+    var done = 0
+    val failures = mutableListOf<String>()
+    texts.forEach { book ->
+      onProgress(done, texts.size)
+      when (val result = repository.import(Uri.parse(book.uri), addToEbookLibrary = true)) {
+        is ImportResult.Imported -> done++
+        is ImportResult.Rejected -> failures += "${book.name}: ${result.reason}"
+      }
+    }
+    return ImportOutcome(done, failures)
+  }
+
+  /** Saving an address is asynchronous, and a scan that starts first misses it. Returns the ones not saved. */
+  private suspend fun awaitRegistered(uris: List<String>): Set<String> {
+    fun Map<FolderType, List<DocumentFileWithUri>>.missing() = uris.toSet() - values.flatten().map { it.uri.toString() }.toSet()
+    withTimeoutOrNull(3000) { audiobookFolders.all().first { it.missing().isEmpty() } }
+    return audiobookFolders.all().first().missing()
   }
 
   /** Imports the chosen books; unticked audiobooks in this folder are skipped by future scans. */
@@ -128,36 +242,37 @@ class FolderImporter(
     found: List<FoundBook>,
     chosen: Set<String>,
     onProgress: (Int, Int) -> Unit,
-  ): Int = withContext(Dispatchers.IO) {
+  ): ImportOutcome = withContext(Dispatchers.IO) {
     if (found.any { !it.isAudio }) preferences.addImportedFolder(treeUri.toString())
     val texts = found.filter { !it.isAudio && it.uri in chosen && !it.alreadyImported }
-    var done = 0
-    texts.forEach { book ->
-      onProgress(done, texts.size)
-      if (repository.import(Uri.parse(book.uri), addToEbookLibrary = true) is ImportResult.Imported) done++
-    }
+    var outcome = importTexts(texts, onProgress)
     val audio = found.filter { it.isAudio }
     if (audio.isNotEmpty()) {
-      val (keep, skip) = audio.partition { it.uri in chosen }
+      val (keep, skip) = audio.partition { it.uri in chosen && !it.addedAsFile }
       excludedBooks.exclude(skip.map { it.uri })
       excludedBooks.include(keep.map { it.uri })
       if (keep.isNotEmpty()) {
         val rootUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, DocumentsContract.getTreeDocumentId(treeUri)).toString()
         val type = if (audio.any { it.uri == rootUri }) FolderType.SingleFolder else FolderType.Root
         val registered = audiobookFolders.all().first().values.flatten().any { it.uri == treeUri }
-        if (!registered) audiobookFolders.add(treeUri, type)
+        if (!registered) {
+          audiobookFolders.add(treeUri, type)
+          if (awaitRegistered(listOf(treeUri.toString())).isNotEmpty()) {
+            return@withContext outcome + ImportOutcome(0, listOf("Raven cannot keep access to this folder. Choose the folder again."))
+          }
+        }
         mediaScanTrigger.scan(restartIfScanning = true)
       }
-      done += keep.count { !it.alreadyImported }
+      outcome += ImportOutcome(keep.count { !it.alreadyImported }, emptyList())
     }
-    done
+    outcome
   }
 
   private fun CachedDocumentFile.displayName(): String = name?.let { if (isFile) it.substringBeforeLast('.') else it } ?: "Book"
 }
 
 /**
- * Every book found in the chosen folders, each with a tick, all ticked at first. Unticked books
+ * Every book found in the chosen folders, or the picked files, each with a tick, all ticked at first. Unticked books
  * stay out of the library, and later scans skip them too.
  */
 @Composable
@@ -165,6 +280,7 @@ fun ImportBooksScreen(
   folders: List<String>,
   onlyNew: Boolean,
   next: Destination.ImportNext,
+  files: List<String> = emptyList(),
 ) {
   val graph = remember { rootGraphAs<EbookGraph>() }
   val importer = graph.folderImporter
@@ -172,14 +288,16 @@ fun ImportBooksScreen(
   val treeUris = remember(folders) { folders.map(Uri::parse) }
   var found by remember { mutableStateOf<List<Pair<Uri, FoundBook>>?>(null) }
   var chosen by remember { mutableStateOf(setOf<String>()) }
+  var failures by remember { mutableStateOf(emptyList<String>()) }
   var importing by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
-  LaunchedEffect(treeUris) {
-    val all = treeUris.flatMap { tree -> runCatching { importer.discover(tree) }.getOrDefault(emptyList()).map { tree to it } }
+  LaunchedEffect(treeUris, files) {
+    val picked = if (files.isEmpty()) emptyList() else importer.discoverFiles(files.map(Uri::parse)).map { Uri.EMPTY to it }
+    val all = picked + treeUris.flatMap { tree -> runCatching { importer.discover(tree) }.getOrDefault(emptyList()).map { tree to it } }
       .filter { (_, book) -> !onlyNew || !book.alreadyImported }
       .distinctBy { it.second.uri }
     found = all
-    chosen = all.map { it.second.uri }.toSet()
+    chosen = all.filter { it.second.problem == null }.map { it.second.uri }.toSet()
   }
 
   fun finish(importedAudio: Boolean, importedText: Boolean) {
@@ -197,8 +315,22 @@ fun ImportBooksScreen(
     }
   }
 
+  fun finishWithChosen() {
+    val kept = found.orEmpty().map { it.second }.filter { it.uri in chosen }
+    finish(importedAudio = kept.any { it.isAudio }, importedText = kept.any { !it.isAudio })
+  }
+
+  if (failures.isNotEmpty()) {
+    AlertDialog(
+      onDismissRequest = { failures = emptyList(); finishWithChosen() },
+      title = { Text(if (failures.size == 1) "1 book was not added" else "${failures.size} books were not added") },
+      text = { Text(failures.joinToString("\n\n"), Modifier.verticalScroll(rememberScrollState())) },
+      confirmButton = { TextButton(onClick = { failures = emptyList(); finishWithChosen() }) { Text("OK") } },
+    )
+  }
+
   RavenScreen {
-    ScreenHeader(if (onlyNew) "New books" else "Books found", onBack = { graph.ebookNavigator.goBack() })
+    ScreenHeader(if (onlyNew) "New books" else if (files.isNotEmpty()) "Add files" else "Books found", onBack = { graph.ebookNavigator.goBack() })
     val list = found
     Column(Modifier.weight(1f).fillMaxWidth()) {
       when {
@@ -213,7 +345,7 @@ fun ImportBooksScreen(
         )
         else -> LazyColumn(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
           listOf(true to "Audiobooks", false to "E-books").forEach { (audio, title) ->
-            val group = list.filter { it.second.isAudio == audio }
+            val group = list.filter { it.second.isAudio == audio && it.second.problem == null }
             if (group.isNotEmpty()) {
               item(key = "h$audio") {
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -244,6 +376,18 @@ fun ImportBooksScreen(
               }
             }
           }
+          val problems = list.filter { it.second.problem != null }
+          if (problems.isNotEmpty()) {
+            item(key = "problems") {
+              Text("Not supported · ${problems.size}", Modifier.padding(start = 12.dp, top = 16.dp, bottom = 4.dp), fontSize = 13.sp, color = RavenTheme.colors.caption)
+            }
+            items(problems, key = { it.second.uri }) { (_, file) ->
+              Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis, color = RavenTheme.colors.title)
+                Text(file.problem.orEmpty(), fontSize = 12.sp, color = RavenTheme.colors.caption)
+              }
+            }
+          }
         }
       }
     }
@@ -258,25 +402,26 @@ fun ImportBooksScreen(
           onClick = {
             scope.launch {
               importing = 0 to newCount
-              val added = list.groupBy { it.first }.entries.sumOf { (tree, books) ->
-                importer.import(tree, books.map { it.second }, chosen) { done, total -> importing = done to total }
+              var outcome = ImportOutcome(0, emptyList())
+              list.groupBy { it.first }.forEach { (tree, group) ->
+                val books = group.map { it.second }
+                val progress = { done: Int, total: Int -> importing = done to total }
+                outcome += if (tree == Uri.EMPTY) importer.importFiles(books, chosen, progress) else importer.import(tree, books, chosen, progress)
               }
-              Timing.mark("import.folders added=$added")
+              Timing.mark("import.done added=${outcome.added}")
               importing = null
-              finish(
-                importedAudio = list.any { it.second.isAudio && it.second.uri in chosen },
-                importedText = list.any { !it.second.isAudio && it.second.uri in chosen },
-              )
+              failures = outcome.failures
+              if (failures.isEmpty()) finishWithChosen()
             }
           },
-          enabled = importing == null,
+          enabled = importing == null && failures.isEmpty(),
           modifier = Modifier.fillMaxWidth().height(48.dp),
           shape = RoundedCornerShape(12.dp),
         ) {
           Text(
             when {
-              list.isEmpty() -> "Continue"
-              newCount == 0 -> "Save choices"
+              list.all { it.second.problem != null } -> "Continue"
+              newCount == 0 -> if (files.isEmpty()) "Save choices" else "Continue"
               newCount == 1 -> "Import 1 book"
               else -> "Import $newCount books"
             },
@@ -297,6 +442,13 @@ fun AddEbooksScreen() {
       graph.ebookNavigator.goTo(Destination.ImportBooks(listOf(uri.toString()), onlyNew = false, next = Destination.ImportNext.FinishOnboarding))
     }
   }
+  val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+    if (uris.isNotEmpty()) {
+      graph.ebookNavigator.goTo(
+        Destination.ImportBooks(emptyList(), onlyNew = false, next = Destination.ImportNext.FinishOnboarding, files = uris.map { it.toString() }),
+      )
+    }
+  }
   RavenScreen {
     ScreenHeader("", onBack = { graph.ebookNavigator.goBack() })
     Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -306,12 +458,12 @@ fun AddEbooksScreen() {
       Spacer(Modifier.height(24.dp))
       Text("Add your e-books", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium, color = RavenTheme.colors.title)
       Text(
-        "Choose a folder of EPUB, PDF, Word or text books. Raven reads them, and can make audiobooks from them on your phone.",
+        "Choose a folder of EPUB, PDF, Word or text books, or pick single files. Raven reads them, and can make audiobooks from them on your phone.",
         fontSize = 14.sp,
         lineHeight = 20.sp,
         color = RavenTheme.colors.caption,
       )
-      Text("You can add more folders later in Book folders.", fontSize = 14.sp, lineHeight = 20.sp, color = RavenTheme.colors.caption)
+      Text("You can add more books later in Book folders.", fontSize = 14.sp, lineHeight = 20.sp, color = RavenTheme.colors.caption)
     }
     Column(
       Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
@@ -328,6 +480,17 @@ fun AddEbooksScreen() {
         modifier = Modifier.fillMaxWidth().height(48.dp),
         shape = RoundedCornerShape(12.dp),
       ) { Text("Choose a folder") }
+      OutlinedButton(
+        onClick = {
+          try {
+            filePicker.launch(arrayOf("*/*"))
+          } catch (_: android.content.ActivityNotFoundException) {
+            // No file manager on this phone; the listener can still skip.
+          }
+        },
+        modifier = Modifier.fillMaxWidth().height(48.dp),
+        shape = RoundedCornerShape(12.dp),
+      ) { Text("Choose files") }
       TextButton(onClick = { finishOnboarding(graph, scope) }, modifier = Modifier.fillMaxWidth()) {
         Text("Skip for now", color = RavenTheme.colors.title)
       }

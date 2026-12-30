@@ -91,7 +91,10 @@ fun EbookEditScreen(documentId: String) {
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        EbookCover(doc, Modifier.fillMaxWidth(0.45f).clickable { gallery.launch("image/*") })
+        // The editor shows the image itself, without a spine or a disc.
+        androidx.compose.runtime.CompositionLocalProvider(voice.core.ui.LocalArtworkStyle provides voice.core.data.ArtworkStyle.DEFAULT) {
+          EbookCover(doc, Modifier.fillMaxWidth(0.45f).clickable { gallery.launch("image/*") })
+        }
       }
       Text(
         "Change cover",

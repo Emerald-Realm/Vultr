@@ -94,6 +94,10 @@ struct LayoutPicker: View {
 
 private struct LayoutPreview: View {
     let option: LibraryLayout
+    private var artwork = ArtworkChoice()
+
+    init(option: LibraryLayout) { self.option = option }
+
     var body: some View {
         VStack(spacing: 5) {
             ForEach(0..<(option == .list ? 3 : 2), id: \.self) { _ in
@@ -101,7 +105,7 @@ private struct LayoutPreview: View {
                     ForEach(0..<(option == .list ? 1 : 3), id: \.self) { index in
                         VStack(alignment: .leading, spacing: 3) {
                             RoundedRectangle(cornerRadius: 3).fill(RavenColor.primary.opacity(0.8 - Double(index) * 0.18))
-                                .overlay { if option.shelf { BookSpine().clipShape(RoundedRectangle(cornerRadius: 3)) } }
+                                .overlay { if artwork.style == .spine { BookSpine().clipShape(RoundedRectangle(cornerRadius: 3)) } }
                             if option == .standard || option == .card {
                                 Capsule().fill(RavenColor.icon.opacity(0.6)).frame(height: 2)
                             }
@@ -173,6 +177,47 @@ struct WoodTexture: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
+    }
+}
+
+struct ArtworkPicker: View {
+    private var choice = ArtworkChoice()
+    @State private var draft: ArtworkStyle?
+    @State private var rotate: Bool?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text("Artwork").font(RavenFont.font(22, .semibold))
+            HStack(spacing: 12) {
+                ForEach(ArtworkStyle.allCases) { style in
+                    let active = (draft ?? choice.style) == style
+                    Button { draft = style } label: {
+                        VStack(spacing: 8) {
+                            ArtworkFrame(style: style) {
+                                LinearGradient(colors: [RavenColor.primary, BadgeImage.accent(0)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                            }
+                            .frame(width: 84, height: 84)
+                            .frame(maxWidth: .infinity, minHeight: 116)
+                            .background(active ? RavenColor.primaryFaint : RavenColor.bgMain, in: RoundedRectangle(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(active ? RavenColor.primary : RavenColor.borderStrong, lineWidth: active ? 2 : 1))
+                            Text(style.label).font(RavenFont.font(14, .medium)).foregroundStyle(active ? RavenColor.primary : RavenColor.subTitle)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+                }
+            }
+            if (draft ?? choice.style) == .disc {
+                Toggle(isOn: Binding(get: { rotate ?? choice.rotate }, set: { rotate = $0 })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Rotate while playing").font(RavenFont.font(15))
+                        Text("The disc spins in the player and stops on pause").font(RavenFont.font(13)).foregroundStyle(RavenColor.icon)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.toggleStyle(.switch)
+            }
+            SaveSettings {
+                if let draft { choice.style = draft }
+                if let rotate { choice.rotate = rotate }
+            }
+        }.padding(24).frame(idealWidth: 470).ravenPresentation()
     }
 }
 

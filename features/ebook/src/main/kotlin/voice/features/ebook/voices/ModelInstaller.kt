@@ -17,9 +17,11 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import voice.core.logging.api.Logger
+import voice.features.ebook.captions.CaptionModel
 import java.io.File
 import java.io.RandomAccessFile
 import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
 import kotlin.coroutines.coroutineContext
 
 sealed interface ModelState {
@@ -54,7 +56,9 @@ class ModelInstaller(
     .readTimeout(45, java.util.concurrent.TimeUnit.SECONDS)
     .build()
   private val jobs = mutableMapOf<String, Job>()
-  private val _states = MutableStateFlow(VoiceCatalog.models.associate { it.id to initialState(it) })
+  /** The voices and the model for live captions. */
+  private val packages: List<ModelPackage> = VoiceCatalog.models + CaptionModel
+  private val _states = MutableStateFlow(packages.associate { it.id to initialState(it) })
   val states: StateFlow<Map<String, ModelState>> = _states.asStateFlow()
 
   init {
@@ -66,9 +70,9 @@ class ModelInstaller(
    * an installed model whose voice list grew: only the missing voice files download.
    */
   private fun tidyUp() {
-    val offered = VoiceCatalog.models.map { it.id }.toSet()
+    val offered = packages.map { it.id }.toSet()
     File(context.filesDir, "tts-models").listFiles()?.filter { it.isDirectory && it.name !in offered }?.forEach { it.deleteRecursively() }
-    VoiceCatalog.models.forEach { model ->
+    packages.forEach { model ->
       val dir = modelDir(model.id)
       if (File(dir, MARKER).exists() && model.files.any { !File(dir, it.path).exists() }) {
         File(dir, MARKER).delete()
@@ -84,11 +88,13 @@ class ModelInstaller(
 
   fun freeBytes(): Long = context.filesDir.usableSpace
 
-  fun install(model: TtsModel) {
+  fun install(model: ModelPackage) {
     if (jobs[model.id]?.isActive == true) return
     jobs[model.id] = scope.launch {
       val dir = modelDir(model.id).apply { mkdirs() }
       val total = model.downloadBytes
+      // Shown at once, because the first answer of the server can take a few seconds.
+      set(model.id, ModelState.Downloading(downloadedBytes(model), total))
       try {
         require(freeBytes() > total - downloadedBytes(model) + model.installedSizeBytes / 4) {
           "Not enough free storage for ${model.name}."
@@ -105,7 +111,7 @@ class ModelInstaller(
           if (part.exists()) {
             verify(file, part)
             target.parentFile?.mkdirs()
-            check(part.renameTo(target)) { "Could not store ${file.path}." }
+            if (file.unpack) unpack(file, dir) else check(part.renameTo(target)) { "Could not store ${file.path}." }
           }
         }
         File(dir, MARKER).writeText("1")
@@ -132,7 +138,7 @@ class ModelInstaller(
   }
 
   private suspend fun download(
-    model: TtsModel,
+    model: ModelPackage,
     file: ModelFile,
     part: File,
   ) {
@@ -199,7 +205,20 @@ class ModelInstaller(
     }
   }
 
-  private fun downloadedBytes(model: TtsModel): Long {
+  /** The unpacked file gets its name last, so a half-written one is never used. */
+  private fun unpack(
+    file: ModelFile,
+    dir: File,
+  ) {
+    val part = File(dir, file.path + PART)
+    val unpacked = File(dir, file.path + UNPACKED)
+    GZIPInputStream(part.inputStream().buffered()).use { input -> unpacked.outputStream().use { val _ = input.copyTo(it) } }
+    check(unpacked.renameTo(File(dir, file.path))) { "Could not store ${file.path}." }
+    File(dir, file.path + DONE).writeText("1")
+    val _ = part.delete()
+  }
+
+  private fun downloadedBytes(model: ModelPackage): Long {
     val dir = modelDir(model.id)
     return model.files.sumOf { file ->
       val target = File(dir, file.path)
@@ -211,7 +230,7 @@ class ModelInstaller(
     }
   }
 
-  private fun initialState(model: TtsModel): ModelState {
+  private fun initialState(model: ModelPackage): ModelState {
     if (File(modelDir(model.id), MARKER).exists()) return ModelState.Installed
     val done = downloadedBytes(model)
     return if (done > 0) ModelState.Paused(done, model.downloadBytes) else ModelState.NotInstalled
@@ -228,6 +247,7 @@ class ModelInstaller(
     const val MARKER = ".installed"
     const val PART = ".part"
     const val DONE = ".done"
+    const val UNPACKED = ".unpacked"
   }
 
   /** Network errors in words a listener understands; what is already saved is kept. */

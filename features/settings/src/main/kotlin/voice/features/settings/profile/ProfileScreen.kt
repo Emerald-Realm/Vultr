@@ -132,7 +132,7 @@ private fun ProfileScreen(
         AlertDialog(onDismissRequest = {
             showShare = false
         }, title = {
-            Text("Share your listening")
+            Text("Share your progress")
         }, text = {
             Text("Create an image of ${summary.title.lowercase()}, with your lifetime level progress.")
         }, confirmButton = {

@@ -7,9 +7,6 @@ import voice.features.bookOverview.search.BookSearchViewState
 
 @Immutable
 data class BookOverviewViewState(
-    val readerLevel: Int = 0,
-    val readerBadge: voice.core.data.listening.ListeningAchievement = voice.core.data.listening.ListeningAchievement.FIRST_LISTEN,
-    val readerBadgeEarned: Boolean = false,
     val interfacePreferences: voice.core.data.InterfacePreferences =
         voice.core.data.InterfacePreferences(
             mode = voice.core.data.InterfaceMode.MINIMAL,

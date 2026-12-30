@@ -24,7 +24,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import voice.core.ui.BadgeButton
+import voice.core.ui.LocalInterfacePreferences
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -33,7 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import voice.core.ui.RavenSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +56,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,7 +65,6 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import voice.core.common.rootGraphAs
 import voice.core.data.BookId
-import voice.core.data.InterfacePreferences
 import voice.core.data.LibraryLayout
 import voice.core.data.ebook.AudiobookConversion
 import voice.core.data.ebook.Libraries
@@ -90,8 +96,9 @@ fun EbookLibraryScreen() {
   val documents by remember { repository.documents(Libraries.EBOOK) }.collectAsState()
   val progress by remember { repository.progress() }.collectAsState()
   val conversions by remember { graph.audiobookConverter.allConversions() }.collectAsState(initial = emptyList())
-  val prefs by remember { graph.ebookInterfacePreferences.data }.collectAsState(initial = InterfacePreferences())
+  val prefs by remember { graph.ebookInterfacePreferences.data }.collectAsState(initial = LocalInterfacePreferences.current)
   var actionsFor by remember { mutableStateOf<SourceDocument?>(null) }
+  var locationFor by remember { mutableStateOf<SourceDocument?>(null) }
   // Saved by id so the sheet is still open after the listener visits Voices and comes back.
   var convertForId by rememberSaveable { mutableStateOf<String?>(null) }
   val convertFor = convertForId?.let { id -> documents.orEmpty().firstOrNull { it.id == id } }
@@ -101,7 +108,7 @@ fun EbookLibraryScreen() {
   convertFor?.let { document -> ConvertToAudiobookSheet(document, onDismiss = { convertForId = null }) }
 
   if (sorting) {
-    ModalBottomSheet(
+    RavenSheet(
       onDismissRequest = { sorting = false },
       containerColor = RavenTheme.colors.bgMain,
       contentColor = RavenTheme.colors.title,
@@ -129,6 +136,8 @@ fun EbookLibraryScreen() {
     }
   }
 
+  locationFor?.let { EbookFileLocationDialog(it, onDismiss = { locationFor = null }) }
+
   actionsFor?.let { document ->
     val audiobook = remember(document, conversions) { graph.audiobookConverter.audiobookId(document) }
     val read = progress.firstOrNull { it.documentId == document.id }?.progress ?: 0f
@@ -141,6 +150,7 @@ fun EbookLibraryScreen() {
         voice.core.ui.BookActions.markNotStarted { scope.launch { repository.markProgress(document, finished = false) } },
         voice.core.ui.BookActions.markCompleted { scope.launch { repository.markProgress(document, finished = true) } },
         voice.core.ui.BookActions.edit { graph.ebookNavigator.goTo(Destination.EbookEdit(document.id)) },
+        voice.core.ui.BookActions.fileLocation { locationFor = document },
         voice.core.ui.BookActions.remove("Remove from Library") { scope.launch { repository.removeFromEbookLibrary(document.id) } },
       ),
       onDismiss = { actionsFor = null },
@@ -150,21 +160,22 @@ fun EbookLibraryScreen() {
   RavenScreen {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
       Text("E-books", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
-      IconButton(onClick = { sorting = true }) {
+      IconButton(onClick = { sorting = true }, modifier = Modifier.size(40.dp)) {
         voice.core.ui.DesignIcon("library_fluent_arrow_sort24_regular", "Sort", Modifier.size(24.dp), RavenTheme.colors.title)
       }
-      // One folder can hold audiobooks and e-books; the next page lists both.
-      IconAction(UiR.drawable.ic_mage_plus, "Add books") { graph.ebookNavigator.goTo(Destination.AddContent(voice.navigation.Origin.Default)) }
-      IconAction(UiR.drawable.ic_mage_search, "Search") { graph.ebookNavigator.goTo(Destination.LibrarySearch) }
-      IconAction(UiR.drawable.ic_mage_sound_waves, "Audiobook making") { graph.ebookNavigator.goTo(Destination.Conversions) }
-      // Without the bottom dock (minimal interface), Settings must still be reachable.
-      if (prefs.mode != voice.core.data.InterfaceMode.DEFAULT) {
+      IconAction(UiR.drawable.ic_mage_search, "Search", modifier = Modifier.size(40.dp)) { graph.ebookNavigator.goTo(Destination.LibrarySearch) }
+      IconAction(UiR.drawable.ic_mage_sound_waves, "Audiobook making", modifier = Modifier.size(40.dp)) { graph.ebookNavigator.goTo(Destination.Conversions) }
+      if (prefs.mode == voice.core.data.InterfaceMode.DEFAULT) {
+        BadgeButton { graph.ebookNavigator.goTo(Destination.Profile) }
+      } else {
+        // Without the bottom dock (minimal interface), adding books and Settings must still be reachable.
+        IconAction(UiR.drawable.ic_mage_plus, "Add books") { graph.ebookNavigator.goTo(Destination.AddContent(voice.navigation.Origin.Default)) }
         IconAction(UiR.drawable.ic_mage_settings, "Settings") { graph.ebookNavigator.goTo(Destination.Settings) }
       }
     }
     val list = documents ?: return@RavenScreen
     val progressById = progress.associateBy { it.documentId }
-    val pager = rememberPagerState(initialPage = 0) { ReadingCategory.entries.size }
+    val pager = rememberCategoryPager()
     Row(
       Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
       horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -202,6 +213,17 @@ fun EbookLibraryScreen() {
       }
     }
   }
+}
+
+/** Opens on the tab the listener used last and saves each change. */
+@Composable
+internal fun rememberCategoryPager(): PagerState {
+  val preferences = remember { rootGraphAs<EbookGraph>().ebookPreferences }
+  val pager = rememberPagerState(initialPage = preferences.category.ordinal) { ReadingCategory.entries.size }
+  LaunchedEffect(pager) {
+    snapshotFlow { pager.settledPage }.collect { preferences.category = ReadingCategory.entries[it] }
+  }
+  return pager
 }
 
 /** Mirrors the audiobook library's layouts, with portrait covers. */
@@ -315,7 +337,8 @@ private fun BookTile(
   onMore: (SourceDocument) -> Unit,
 ) {
   Column(Modifier.pressClickable(onClick = { onOpen(document) }, onLongClick = { onMore(document) })) {
-    Box {
+    // Shelves hide the title, so TalkBack reads it from the cover.
+    Box(if (showTitle) Modifier else Modifier.semantics { contentDescription = document.title }) {
       EbookCover(document, Modifier.fillMaxWidth())
       if (hasAudio) AudioBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
       MakingProgressPie(document.id, Modifier.align(Alignment.Center), size = 44.dp)

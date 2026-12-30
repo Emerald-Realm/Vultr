@@ -11,6 +11,13 @@ interface SettingsListener {
 
     fun setLibraryLayout(layout: voice.core.data.LibraryLayout)
 
+    fun onArtworkStyleRowClick()
+
+    fun setArtwork(
+        style: voice.core.data.ArtworkStyle,
+        rotateDisc: Boolean,
+    )
+
     fun close()
 
     fun onThemeRowClick()
@@ -79,6 +86,13 @@ interface SettingsListener {
                 override fun setInterfaceMode(mode: voice.core.data.InterfaceMode) {}
 
                 override fun setLibraryLayout(layout: voice.core.data.LibraryLayout) {}
+
+                override fun onArtworkStyleRowClick() {}
+
+                override fun setArtwork(
+                    style: voice.core.data.ArtworkStyle,
+                    rotateDisc: Boolean,
+                ) {}
 
                 override fun close() {}
 

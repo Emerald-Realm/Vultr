@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.ModalBottomSheet
+import voice.core.ui.RavenSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -184,7 +184,7 @@ fun BookOverviewScreen(
 
         if (showBottomSheet) {
             val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            ModalBottomSheet(
+            RavenSheet(
                 modifier = modifier,
                 sheetState = sheetState,
                 content = {
@@ -338,7 +338,7 @@ internal fun BookOverview(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             if (viewState.interfacePreferences.mode == voice.core.data.InterfaceMode.DEFAULT && !viewState.searchActive) {
-                DefaultLibraryHeader(viewState.interfacePreferences, onSortChange, onProfileClick, viewState.readerLevel, viewState.readerBadge, viewState.readerBadgeEarned)
+                DefaultLibraryHeader(viewState.interfacePreferences, onSortChange, onProfileClick)
             } else {
                 BookOverviewTopBar(
                     viewState = viewState,

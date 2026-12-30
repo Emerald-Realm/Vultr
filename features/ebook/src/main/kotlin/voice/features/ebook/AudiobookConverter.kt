@@ -760,8 +760,9 @@ class AudiobookConverter(
       } ?: emptyList()
     } else {
       val manifest = repository.manifest(document) ?: return@withContext emptyList()
+      val book = if (textFor.isEmpty()) null else repository.openBook(document)
       manifest.chapters.mapIndexed { index, chapter ->
-        val text = if (index in textFor) htmlToSpeechText(File(repository.workDir(document.id), chapter.file).readText()) else ""
+        val text = if (book != null && index in textFor) htmlToSpeechText(book.chapterHtml(chapter.file)) else ""
         chapter.title to text
       }
     }

@@ -1,5 +1,6 @@
 package voice.features.bookOverview.views
 
+import voice.core.ui.BookArtwork
 import voice.core.ui.pressClickable
 import voice.core.ui.RavenTheme
 
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -204,16 +204,16 @@ internal fun ListBookRow(
 
 @Composable
 private fun CoverImage(cover: ImmutableFile?) {
-  AsyncImage(
-    modifier = Modifier
-      .size(76.dp)
-      .clip(RoundedCornerShape(2.dp)),
-    model = cover?.file,
-    placeholder = painterResource(id = UiR.drawable.album_art),
-    error = painterResource(id = UiR.drawable.album_art),
-    contentScale = ContentScale.Crop,
-    contentDescription = null,
-  )
+  BookArtwork(Modifier.size(76.dp), corner = 2.dp) { artwork ->
+    AsyncImage(
+      modifier = artwork,
+      model = cover?.file,
+      placeholder = painterResource(id = UiR.drawable.album_art),
+      error = painterResource(id = UiR.drawable.album_art),
+      contentScale = ContentScale.Crop,
+      contentDescription = null,
+    )
+  }
 }
 
 @Composable

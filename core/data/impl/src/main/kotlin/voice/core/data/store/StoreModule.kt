@@ -34,11 +34,11 @@ public interface StoreModule {
     ): DataStore<InterfacePreferences> {
         return factory.create(
             InterfacePreferences.serializer(),
-            InterfacePreferences(mode = initialInterfaceMode(context)),
+            InterfacePreferences(mode = initialInterfaceMode(context), artworkStyle = voice.core.data.ArtworkStyle.DEFAULT),
             "interfacePreferences",
             migrations = listOf(object : androidx.datastore.core.DataMigration<InterfacePreferences> {
-                override suspend fun shouldMigrate(currentData: InterfacePreferences): Boolean = currentData.schemaVersion < 1
-                override suspend fun migrate(currentData: InterfacePreferences): InterfacePreferences = currentData.copy(schemaVersion = 1)
+                override suspend fun shouldMigrate(currentData: InterfacePreferences): Boolean = currentData.schemaVersion < InterfacePreferences.CURRENT_SCHEMA
+                override suspend fun migrate(currentData: InterfacePreferences): InterfacePreferences = currentData.migrated()
                 override suspend fun cleanUp() {}
             }),
         )

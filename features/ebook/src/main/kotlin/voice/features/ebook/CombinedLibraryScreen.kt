@@ -27,10 +27,10 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,6 +57,7 @@ import voice.core.data.Book
 import voice.core.data.ebook.Libraries
 import voice.core.data.ebook.SourceDocument
 import voice.core.data.isFinished
+import voice.core.ui.BookArtwork
 import voice.core.ui.RavenTheme
 import voice.navigation.Destination
 import java.io.File
@@ -65,15 +66,17 @@ import voice.core.ui.R as UiR
 private sealed interface LibraryItem {
   val key: String
   val recency: Long
+  val progress: Float
 
   data class Audio(val book: Book) : LibraryItem {
     override val key: String get() = "a:${book.id.value}"
     override val recency: Long get() = book.content.lastPlayedAt.toEpochMilliseconds()
+    override val progress: Float get() = if (book.duration > 0) (book.position.toFloat() / book.duration).coerceIn(0f, 1f) else 0f
   }
 
   data class Reading(
     val document: SourceDocument,
-    val progress: Float,
+    override val progress: Float,
     override val recency: Long,
     val hasAudio: Boolean = false,
   ) : LibraryItem {
@@ -94,16 +97,18 @@ fun CombinedLibraryScreen() {
   val documents by remember { graph.ebookRepository.documents(Libraries.EBOOK) }.collectAsState()
   val progress by remember { graph.ebookRepository.progress() }.collectAsState()
   val conversions by remember { graph.audiobookConverter.allConversions() }.collectAsState(initial = emptyList())
-  val prefs by remember { graph.ebookInterfacePreferences.data }.collectAsState(initial = voice.core.data.InterfacePreferences())
+  val prefs by remember { graph.ebookInterfacePreferences.data }.collectAsState(initial = voice.core.ui.LocalInterfacePreferences.current)
   var choosingLibrary by remember { mutableStateOf(false) }
   var actionsFor by remember { mutableStateOf<LibraryItem?>(null) }
+  var locationFor by remember { mutableStateOf<voice.core.data.ebook.SourceDocument?>(null) }
+  locationFor?.let { EbookFileLocationDialog(it, onDismiss = { locationFor = null }) }
   actionsFor?.let { item ->
-    ItemActionsSheet(item, scope, onDismiss = { actionsFor = null })
+    ItemActionsSheet(item, scope, onFileLocation = { locationFor = it }, onDismiss = { actionsFor = null })
   }
   if (choosingLibrary) LibraryChooserSheet("together") { choosingLibrary = false }
 
   val progressById = progress.associateBy { it.documentId }
-  val pager = rememberPagerState { ReadingCategory.entries.size }
+  val pager = rememberCategoryPager()
 
   RavenScreen {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -264,25 +269,37 @@ private fun MixedCover(
   item: LibraryItem,
   modifier: Modifier,
 ) {
-  Box(modifier) {
-    when (item) {
-      is LibraryItem.Audio -> AsyncImage(
-        model = item.book.content.cover?.let { File(it) },
-        contentDescription = null,
-        modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(RavenTheme.colors.bgSecondary),
-        contentScale = ContentScale.Crop,
-        placeholder = painterResource(UiR.drawable.album_art),
-        error = painterResource(UiR.drawable.album_art),
-      )
-      is LibraryItem.Reading -> EbookCover(item.document, Modifier.fillMaxWidth())
+  Column(modifier) {
+    Box {
+      when (item) {
+        is LibraryItem.Audio -> BookArtwork(Modifier.fillMaxWidth().aspectRatio(1f), corner = 8.dp) { artwork ->
+          AsyncImage(
+            model = item.book.content.cover?.let { File(it) },
+            contentDescription = null,
+            modifier = artwork.background(RavenTheme.colors.bgSecondary),
+            contentScale = ContentScale.Crop,
+            placeholder = painterResource(UiR.drawable.album_art),
+            error = painterResource(UiR.drawable.album_art),
+          )
+        }
+        is LibraryItem.Reading -> EbookCover(item.document, Modifier.fillMaxWidth())
+      }
+      if (item is LibraryItem.Reading) MakingProgressPie(item.document.id, Modifier.align(Alignment.Center), size = 44.dp)
+      when (item) {
+        is LibraryItem.Audio -> KindBadge(UiR.drawable.ic_mage_heaphone, "Audiobook", Modifier.align(Alignment.TopEnd).padding(6.dp))
+        is LibraryItem.Reading -> KindBadge(
+          if (item.hasAudio) UiR.drawable.ic_mage_heaphone else UiR.drawable.ic_mage_book_text,
+          if (item.hasAudio) "E-book with audiobook" else "E-book",
+          Modifier.align(Alignment.TopEnd).padding(6.dp),
+        )
+      }
     }
-    if (item is LibraryItem.Reading) MakingProgressPie(item.document.id, Modifier.align(Alignment.Center), size = 44.dp)
-    when (item) {
-      is LibraryItem.Audio -> KindBadge(UiR.drawable.ic_mage_heaphone, "Audiobook", Modifier.align(Alignment.TopEnd).padding(6.dp))
-      is LibraryItem.Reading -> KindBadge(
-        if (item.hasAudio) UiR.drawable.ic_mage_heaphone else UiR.drawable.ic_mage_book_text,
-        if (item.hasAudio) "E-book with audiobook" else "E-book",
-        Modifier.align(Alignment.TopEnd).padding(6.dp),
+    val progress = item.progress
+    if (progress in 0.01f..0.98f) {
+      LinearProgressIndicator(
+        progress = { progress },
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(3.dp).clip(MaterialTheme.shapes.small),
+        drawStopIndicator = {},
       )
     }
   }
@@ -320,6 +337,7 @@ private fun ItemActionsSheet(
   item: LibraryItem,
   // The screen's scope, not the sheet's: the sheet closes on tap, and its own scope would cancel the change.
   scope: kotlinx.coroutines.CoroutineScope,
+  onFileLocation: (voice.core.data.ebook.SourceDocument) -> Unit,
   onDismiss: () -> Unit,
 ) {
   val graph = remember { rootGraphAs<EbookGraph>() }
@@ -345,6 +363,7 @@ private fun ItemActionsSheet(
       voice.core.ui.BookActions.markNotStarted { scope.launch { graph.ebookRepository.markProgress(item.document, finished = false) } },
       voice.core.ui.BookActions.markCompleted { scope.launch { graph.ebookRepository.markProgress(item.document, finished = true) } },
       voice.core.ui.BookActions.edit { graph.ebookNavigator.goTo(Destination.EbookEdit(item.document.id)) },
+      voice.core.ui.BookActions.fileLocation { onFileLocation(item.document) },
     )
   }
   voice.core.ui.BookActionsSheet(item.title, actions, onDismiss)

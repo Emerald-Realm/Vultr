@@ -91,7 +91,7 @@ struct TransparentTitleBar: ViewModifier {
     }
 }
 
-/// The add-folder action, placed on the right of a page's title row.
+/// The add-books action, for folders and single files, placed on the right of a page's title row.
 struct AddFolderButton: View {
     @Environment(AppModel.self) private var model
 
@@ -105,7 +105,7 @@ struct AddFolderButton: View {
             }
         }
         .buttonStyle(RavenButton(primary: true))
-        .help("Add book folder (⌘O)")
+        .help("Add folders or files (⌘O)")
         .accessibilityLabel("Add books")
     }
 }

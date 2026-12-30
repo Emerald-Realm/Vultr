@@ -1,5 +1,6 @@
 package voice.features.bookOverview.views
 
+import voice.core.ui.BookArtwork
 import voice.core.ui.pressClickable
 import voice.core.ui.RavenTheme
 
@@ -152,18 +153,19 @@ internal fun GridBook(
     Box(
       modifier = Modifier
         .fillMaxWidth()
-        .aspectRatio(1f)
-        .clip(RoundedCornerShape(4.dp)),
+        .aspectRatio(1f),
       contentAlignment = Alignment.Center,
     ) {
-      AsyncImage(
-        modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-        contentScale = ContentScale.Crop,
-        model = book.cover?.file,
-        placeholder = painterResource(id = UiR.drawable.album_art),
-        error = painterResource(id = UiR.drawable.album_art),
-        contentDescription = null,
-      )
+      BookArtwork(Modifier.fillMaxSize()) { artwork ->
+        AsyncImage(
+          modifier = artwork,
+          contentScale = ContentScale.Crop,
+          model = book.cover?.file,
+          placeholder = painterResource(id = UiR.drawable.album_art),
+          error = painterResource(id = UiR.drawable.album_art),
+          contentDescription = null,
+        )
+      }
       if (onPlayClick != null) {
         PlayBadge(
           playing = playing,

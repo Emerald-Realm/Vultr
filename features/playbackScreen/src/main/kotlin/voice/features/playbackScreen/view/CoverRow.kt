@@ -8,10 +8,11 @@ import voice.core.ui.ImmutableFile
 @Composable
 internal fun CoverRow(
   cover: ImmutableFile?,
+  playing: Boolean,
   onPlayClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   Box(modifier) {
-    Cover(onDoubleClick = onPlayClick, cover = cover)
+    Cover(onDoubleClick = onPlayClick, cover = cover, playing = playing)
   }
 }

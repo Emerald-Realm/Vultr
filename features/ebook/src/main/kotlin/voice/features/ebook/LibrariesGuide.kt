@@ -20,7 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import voice.core.ui.RavenSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -140,7 +140,7 @@ fun LibrariesWhatsNewSheet() {
   if (seen) return
   val pager = rememberPagerState { LibrariesGuidePage.entries.size }
   val scope = rememberCoroutineScope()
-  ModalBottomSheet(
+  RavenSheet(
     onDismissRequest = { preferences.markLibrariesGuideSeen() },
     containerColor = RavenTheme.colors.bgMain,
     contentColor = RavenTheme.colors.title,

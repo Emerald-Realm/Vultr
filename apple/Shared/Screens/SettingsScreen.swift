@@ -10,6 +10,8 @@ struct SettingsScreen: View {
     @State private var showingTheme = false
     @State private var showingMode = false
     @State private var showingLayout = false
+    @State private var showingArtwork = false
+    private var artwork = ArtworkChoice()
     @State private var showingImport = false
     @State private var showingVoices = false
     @AppStorage(PreferenceKey.seekSeconds) private var seekSeconds = 30
@@ -36,6 +38,8 @@ struct SettingsScreen: View {
                     LinkRow(label: "Mode", value: choice.mode.rawValue, symbol: "chevron.right") { showingMode = true }
                     RowDivider()
                     LinkRow(label: "Layout", value: choice.value.wrappedValue.label, symbol: "chevron.right") { showingLayout = true }
+                    RowDivider()
+                    LinkRow(label: "Artwork", value: artwork.style.label, symbol: "chevron.right") { showingArtwork = true }
                     RowDivider()
                     PickerRow(label: "Libraries", selection: $libraries, options: LibraryMode.allCases, title: \.rawValue)
                 }
@@ -76,6 +80,7 @@ struct SettingsScreen: View {
         .sheet(isPresented: $showingTheme) { AppearancePicker(theme: $theme, mode: choice.$mode, choosingTheme: true) }
         .sheet(isPresented: $showingMode) { AppearancePicker(theme: $theme, mode: choice.$mode, choosingTheme: false) }
         .sheet(isPresented: $showingLayout) { LayoutPicker() }
+        .sheet(isPresented: $showingArtwork) { ArtworkPicker() }
         .sheet(isPresented: $showingImport) { ImportOptions() }
         #if os(macOS)
         .sheet(isPresented: $showingVoices) { VoicesPanel() }
@@ -83,7 +88,7 @@ struct SettingsScreen: View {
     }
 
     private func profileCard(_ summary: ListeningSummary) -> some View {
-        let completed = model.books.filter { model.player.marks[$0.url.path]?.completed == true }.count
+        let completed = model.booksRead
         return VStack(spacing: 12) {
             Button { model.selection = .profile } label: {
                 BadgeImage(badge: summary.displayBadge, size: 92)
@@ -96,10 +101,10 @@ struct SettingsScreen: View {
                 ProgressView(value: min(1, Double(model.player.listenedMs) / 3_600_000_000)).tint(RavenColor.primary)
                 Text("\(summary.level)/1000")
             }
-            Text(summary.isMaxLevel ? "Maximum level reached" : "\(summary.level) of 1,000 listening hours")
+            Text(summary.isMaxLevel ? "Maximum level reached" : "\(summary.level) of 1,000 hours")
             HStack(spacing: 12) {
                 statistic("Books Read", value: completed, icon: .ebooks)
-                statistic("Hours Listened", value: Int(model.player.listenedMs / 3_600_000), icon: .audio)
+                statistic("Hours Spent", value: Int(model.player.listenedMs / 3_600_000), icon: .audio)
             }
         }
         .font(RavenFont.font(14)).foregroundStyle(RavenColor.icon)

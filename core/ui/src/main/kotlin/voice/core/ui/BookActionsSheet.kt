@@ -16,7 +16,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -53,6 +52,8 @@ object BookActions {
 
   fun edit(onClick: () -> Unit) = BookAction("Edit Book", R.drawable.ic_mage_edit, onClick = onClick)
 
+  fun fileLocation(onClick: () -> Unit) = BookAction("View Location", R.drawable.ic_mage_folder, onClick = onClick)
+
   fun remove(
     title: String,
     onClick: () -> Unit,
@@ -67,7 +68,7 @@ fun BookActionsSheet(
   actions: List<BookAction>,
   onDismiss: () -> Unit,
 ) {
-  ModalBottomSheet(
+  RavenSheet(
     onDismissRequest = onDismiss,
     containerColor = RavenTheme.colors.bgModal,
     contentColor = RavenTheme.colors.title,

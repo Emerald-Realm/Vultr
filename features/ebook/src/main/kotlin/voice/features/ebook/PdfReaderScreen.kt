@@ -32,6 +32,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -49,7 +51,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.collection.LruCache
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -69,6 +74,9 @@ private class PdfDocumentHandle(
 ) {
   private val renderer = PdfRenderer(descriptor)
   private val lock = Mutex()
+
+  @Volatile
+  private var closed = false
   private val cache = LruCache<Int, Bitmap>(12)
   val pageCount: Int get() = renderer.pageCount
 
@@ -77,7 +85,7 @@ private class PdfDocumentHandle(
     widthPx: Int,
   ): Bitmap = cache[index] ?: lock.withLock {
     withContext(Dispatchers.IO) {
-      renderer.openPage(index).use { page ->
+      openPage(index).use { page ->
         val height = (widthPx * page.height / page.width.toFloat()).toInt().coerceAtLeast(1)
         Bitmap.createBitmap(widthPx, height, Bitmap.Config.ARGB_8888).also { bitmap ->
           bitmap.eraseColor(Color.WHITE)
@@ -89,18 +97,30 @@ private class PdfDocumentHandle(
   }
 
   suspend fun aspect(index: Int): Float = lock.withLock {
-    withContext(Dispatchers.IO) { renderer.openPage(index).use { it.width / it.height.toFloat() } }
+    withContext(Dispatchers.IO) { openPage(index).use { it.width / it.height.toFloat() } }
   }
 
   /** Text extraction from PdfRenderer exists from Android 15. */
   suspend fun text(index: Int): String? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return null
-    return lock.withLock { withContext(Dispatchers.IO) { renderer.openPage(index).use { page -> page.textContents.joinToString("\n") { it.text } } } }
+    return lock.withLock { withContext(Dispatchers.IO) { openPage(index).use { page -> page.textContents.joinToString("\n") { it.text } } } }
   }
 
+  /** Waits for the page being drawn, because closing the document during a render crashes the app. */
+  @OptIn(DelicateCoroutinesApi::class)
   fun close() {
-    renderer.close()
-    descriptor.close()
+    GlobalScope.launch(Dispatchers.IO) {
+      lock.withLock {
+        closed = true
+        renderer.close()
+        descriptor.close()
+      }
+    }
+  }
+
+  private fun openPage(index: Int): PdfRenderer.Page {
+    if (closed) throw CancellationException("The PDF is closed")
+    return renderer.openPage(index)
   }
 }
 
@@ -113,36 +133,52 @@ internal fun PdfReaderScreen(document: SourceDocument) {
   val handle by produceState<PdfDocumentHandle?>(null, document.id) {
     value = withContext(Dispatchers.IO) { repository.openPdf(document)?.let { runCatching { PdfDocumentHandle(it) }.getOrNull() } }
   }
-  DisposableEffect(handle) { onDispose { handle?.close() } }
+  // Keep the value: `handle` read inside onDispose is already the next document, which must stay open.
+  val opened = handle
+  DisposableEffect(opened) { onDispose { opened?.close() } }
   var mode by remember { mutableStateOf(MODE_ORIGINAL) }
-  var startPage by remember { mutableStateOf<Int?>(null) }
+  var page by remember { mutableStateOf<Int?>(null) }
   val listState = rememberLazyListState()
   var scale by remember { mutableFloatStateOf(1f) }
   val (settingsState, updateSettings) = rememberReadingSettings(document.id)
   var showSettings by remember { mutableStateOf(false) }
+  // Counts jumps from the history, so the page view goes there.
+  var jumps by remember { mutableIntStateOf(0) }
+  var showHistory by remember { mutableStateOf(false) }
   val dark = RavenTheme.colors.isDark
 
   LaunchedEffect(document.id) {
     val saved = repository.readingProgress(document.id)
     mode = saved?.pdfMode?.takeIf { it == MODE_TEXT } ?: MODE_ORIGINAL
-    startPage = saved?.pdfPage ?: 0
+    page = saved?.pdfPage ?: 0
+    graph.readingHistory.add(document.id, ReadingPlace(System.currentTimeMillis(), ReadingAction.Opened, saved?.pdfPage ?: 0))
   }
 
   val pageCount = handle?.pageCount ?: 0
-  LaunchedEffect(handle, startPage) {
-    val page = startPage ?: return@LaunchedEffect
-    if (handle != null && page in 0 until pageCount) listState.scrollToItem(page)
+  // The saved page is shown first; only then do page turns count.
+  LaunchedEffect(handle, mode, page != null, jumps) {
+    val start = page ?: return@LaunchedEffect
+    if (pageCount == 0 || mode != MODE_ORIGINAL) return@LaunchedEffect
+    listState.scrollToItem(start.coerceIn(0, pageCount - 1))
+    snapshotFlow {
+      val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+      if (last == pageCount - 1 && !listState.canScrollForward) last else listState.firstVisibleItemIndex
+    }.collect { page = it }
   }
-  LaunchedEffect(handle, mode) {
-    snapshotFlow { listState.firstVisibleItemIndex }.collect { page ->
-      if (pageCount == 0 || startPage == null) return@collect
-      repository.saveProgress(
-        ReadingProgress(document.id, 0, 0f, page, mode, ((page + 1f) / pageCount).coerceIn(0f, 1f), System.currentTimeMillis()),
-      )
-    }
+  LaunchedEffect(handle, mode, page) {
+    val current = page ?: return@LaunchedEffect
+    if (pageCount == 0) return@LaunchedEffect
+    repository.saveProgressNow(
+      ReadingProgress(document.id, 0, 0f, current, mode, ((current + 1f) / pageCount).coerceIn(0f, 1f), System.currentTimeMillis()),
+    )
   }
 
-  Column(Modifier.fillMaxSize().background(RavenTheme.colors.bgMain)) {
+  val leaving by rememberUpdatedState(page)
+  DisposableEffect(document.id) {
+    onDispose { leaving?.let { graph.readingHistory.add(document.id, ReadingPlace(System.currentTimeMillis(), ReadingAction.Stopped, it)) } }
+  }
+
+  Column(Modifier.fillMaxSize().background(RavenTheme.colors.bgMain).then(rememberReadingTimeModifier(document.id))) {
     Surface(color = RavenTheme.colors.bgMain) {
       Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconAction(UiR.drawable.ic_mage_arrow_left, "Back") { graph.ebookNavigator.goBack() }
@@ -150,6 +186,7 @@ internal fun PdfReaderScreen(document: SourceDocument) {
           FilterChip(selected = mode == MODE_ORIGINAL, onClick = { mode = MODE_ORIGINAL }, label = { Text("Original") })
           FilterChip(selected = mode == MODE_TEXT, onClick = { mode = MODE_TEXT }, label = { Text("Text") })
         }
+        IconAction(UiR.drawable.ic_mage_clock, "History") { showHistory = true }
         if (mode == MODE_TEXT) IconAction(UiR.drawable.ic_mage_settings, "Reading settings") { showSettings = true }
       }
     }
@@ -176,14 +213,25 @@ internal fun PdfReaderScreen(document: SourceDocument) {
           }
         }
       }
-      else -> PdfTextMode(current, listState.firstVisibleItemIndex, settingsState?.effective, dark, Modifier.weight(1f))
+      else -> androidx.compose.runtime.key(jumps) { PdfTextMode(current, page ?: 0, settingsState?.effective, dark, Modifier.weight(1f)) { page = it } }
     }
     Text(
-      "Page ${listState.firstVisibleItemIndex + 1} of $pageCount",
+      "Page ${(page ?: 0) + 1} of $pageCount",
       Modifier.fillMaxWidth().padding(8.dp),
       fontSize = 12.sp,
       color = RavenTheme.colors.caption,
     )
+  }
+
+  if (showHistory) {
+    PageHistorySheet(document.id, onReturn = { place ->
+      showHistory = false
+      page?.let {
+        graph.readingHistory.add(document.id, ReadingPlace(System.currentTimeMillis(), ReadingAction.Jumped, it, target = "page ${place.chapter + 1}"))
+      }
+      page = place.chapter
+      jumps++
+    }, onDismiss = { showHistory = false })
   }
 
   if (showSettings && settingsState != null) {
@@ -205,6 +253,7 @@ private fun PdfTextMode(
   settings: ReadingSettings?,
   dark: Boolean,
   modifier: Modifier,
+  onPage: (Int) -> Unit,
 ) {
   val html by produceState<String?>(null, handle) {
     val pages = (0 until handle.pageCount).map { index -> handle.text(index) }
@@ -244,8 +293,8 @@ private fun PdfTextMode(
           webView.tag = key
           val page = DocumentConverter.htmlPage("PDF text", body)
           val wrapped = ReaderHtml.wrap(page, effective.copy(layout = ReaderLayout.Scroll), dark, 0f)
-            .replace("</body>", "<script>var t=document.getElementById('page-${startPage + 1}'); if(t) t.scrollIntoView();</script></body>")
-          webView.addJavascriptInterface(ReaderBridge({}, {}, {}, {}), "Raven")
+            .replace("</body>", "${ReaderHtml.pdfPageScript(startPage)}</body>")
+          webView.addJavascriptInterface(ReaderBridge({ _, _ -> }, {}, {}, {}, onPage = onPage), "Raven")
           webView.loadDataWithBaseURL(null, wrapped, "text/html", "utf-8", null)
         }
       },

@@ -10,6 +10,11 @@ enum PreferenceKey {
     static let columns = "raven.columns"
     static let sort = "raven.sort"
     static let layout = "raven.layout"
+    static let artworkEnabled = "raven.artwork.enabled"
+    static let artworkStyle = "raven.artwork.style"
+    static let rotateDisc = "raven.artwork.rotate"
+    static let audioShelf = "raven.shelf.audio"
+    static let ebookShelf = "raven.shelf.ebooks"
     static let seekSeconds = "raven.seekSeconds"
     static let autoRewindSeconds = "raven.autoRewindSeconds"
     static let profileName = "raven.profile.name"
@@ -68,6 +73,37 @@ enum LibraryLayout: String, CaseIterable, Identifiable {
 
 enum LibrarySort: String, CaseIterable {
     case recent = "Recent", added = "Date added", title = "Title A–Z", reverse = "Title Z–A"
+}
+
+/// How covers look in every layout, in book details and in the player.
+enum ArtworkStyle: String, CaseIterable, Identifiable {
+    case standard, spine, disc
+    var id: String { rawValue }
+    var round: Bool { self == .disc }
+    var label: String {
+        switch self {
+        case .standard: "Default"
+        case .spine: "Book spine"
+        case .disc: "Disc"
+        }
+    }
+}
+
+extension ArtworkStyle {
+    /// Vinyl became the disc, and covers without a style became the default card.
+    static func migrate(in defaults: UserDefaults) {
+        if defaults.object(forKey: PreferenceKey.artworkEnabled) as? Bool == false {
+            defaults.set(ArtworkStyle.standard.rawValue, forKey: PreferenceKey.artworkStyle)
+        } else if defaults.string(forKey: PreferenceKey.artworkStyle) == "vinyl" {
+            defaults.set(ArtworkStyle.disc.rawValue, forKey: PreferenceKey.artworkStyle)
+        }
+        defaults.removeObject(forKey: PreferenceKey.artworkEnabled)
+    }
+}
+
+struct ArtworkChoice: DynamicProperty {
+    @AppStorage(PreferenceKey.artworkStyle) var style = ArtworkStyle.spine
+    @AppStorage(PreferenceKey.rotateDisc) var rotate = true
 }
 
 struct LayoutChoice: DynamicProperty {

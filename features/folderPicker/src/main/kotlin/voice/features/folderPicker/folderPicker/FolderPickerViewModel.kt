@@ -80,7 +80,8 @@ class FolderPickerViewModel(
   }
 
   fun removeFolder(item: FolderPickerViewState.Item) {
-    item.folderType?.let { audiobookFolders.remove(item.id, it) }
+    // E-books from this folder stay in the library, and Raven reads them from there.
+    item.folderType?.let { audiobookFolders.remove(item.id, it, keepReadAccess = item.hasEbooks) }
     if (item.hasEbooks) ebookPreferences.removeImportedFolder(item.id.toString())
   }
 }

@@ -34,6 +34,12 @@ class CoverDownloader(
       Logger.w(e, "Failed to download cover from $url")
       return null
     }
+    // Some sites answer with an error page. The caller then uses the smaller image.
+    if (!response.isSuccessful || response.body.contentType()?.type == "text") {
+      Logger.w("No image at $url, code=${response.code}")
+      response.close()
+      return null
+    }
     return withContext(Dispatchers.IO) {
       try {
         response.body.source().use { source ->

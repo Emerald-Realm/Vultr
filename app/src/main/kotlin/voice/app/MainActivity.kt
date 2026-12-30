@@ -39,8 +39,10 @@ import voice.app.navigation.NavEntryResolver
 import voice.app.navigation.StartDestinationProvider
 import voice.core.analytics.api.Analytics
 import voice.core.common.rootGraphAs
+import voice.core.data.listening.displayBadge
 import voice.core.logging.api.Logger
 import voice.core.ui.RavenTheme
+import voice.core.ui.sheetBackdrop
 import voice.core.ui.VoiceTheme
 import voice.features.review.ReviewFeature
 import voice.navigation.Destination
@@ -104,10 +106,23 @@ class MainActivity : AppCompatActivity() {
                     interfacePrefs?.mode == voice.core.data.InterfaceMode.DEFAULT &&
                         backStack.lastOrNull() in
                         listOf(Destination.BookOverview, Destination.EbookLibrary, Destination.CombinedLibrary, Destination.Profile, Destination.Settings, Destination.LibrarySearch)
-                androidx.compose.foundation.layout.Column(
-                    Modifier.fillMaxSize().background(RavenTheme.colors.bgMain).then(if (dockVisible) Modifier.imePadding() else Modifier),
+                val look = interfacePrefs ?: voice.core.data.InterfacePreferences()
+                val readerProfile by defaultShellModel.readerProfile.data.collectAsState(initial = null)
+                val listeningStats by defaultShellModel.listeningStats.stats.collectAsState(initial = null)
+                val readerBadge = readerProfile?.let { profile ->
+                    listeningStats?.let { voice.core.ui.ReaderBadge(profile.displayBadge(it.lifetimeListenedMs), it.lifetimeListenedMs) }
+                }
+                androidx.compose.runtime.CompositionLocalProvider(
+                    voice.core.ui.LocalInterfacePreferences provides look,
+                    voice.core.ui.LocalReaderBadge provides readerBadge,
+                    voice.core.ui.LocalArtworkStyle provides look.artworkStyle,
+                    voice.core.ui.LocalDiscRotation provides look.rotateDisc,
                 ) {
-                    NavDisplay(
+                androidx.compose.foundation.layout.Column(
+                    Modifier.fillMaxSize().sheetBackdrop(voice.core.ui.LocalSheetBackdrop.current).background(RavenTheme.colors.bgMain).then(if (dockVisible) Modifier.imePadding() else Modifier),
+                ) {
+                    // The first page waits for the saved look, or it opens in the wrong one for a moment.
+                    if (interfacePrefs != null) NavDisplay(
                         modifier =
                             Modifier
                                 .weight(1f)
@@ -165,6 +180,8 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     }
+                }
+
                 }
 
                 LaunchedEffect(navigator) {

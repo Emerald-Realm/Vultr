@@ -75,7 +75,8 @@ struct ListeningSummary {
 /// needs Xcode to link the framework. Xcode builds always use the shared Kotlin rules instead.
 private enum PreviewCore {
     static func isAudioFile(_ url: URL) -> Bool {
-        UTType(filenameExtension: url.pathExtension)?.conforms(to: .audio) ?? false
+        if ["mp4", "3gp"].contains(url.pathExtension.lowercased()) { return true }
+        return UTType(filenameExtension: url.pathExtension)?.conforms(to: .audio) ?? false
     }
 
     static func formatPlaybackTime(positionMs: Int64) -> String {

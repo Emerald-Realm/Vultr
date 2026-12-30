@@ -23,11 +23,19 @@ struct HeroCover: View {
     let label: String
     let action: () -> Void
     @State private var hovering = false
+    private var choice = ArtworkChoice()
+
+    init(book: LibraryBook, width: CGFloat, label: String, action: @escaping () -> Void) {
+        self.book = book
+        self.width = width
+        self.label = label
+        self.action = action
+    }
 
     var body: some View {
         Button(action: action) {
-            BookCover(book: book, grid: true, showTitle: false, placement: .focus)
-                .frame(width: width, height: book.isAudio ? width : width / 0.75)
+            BookCover(book: book, grid: true, showTitle: false, placement: .focus, playing: label == "Pause")
+                .frame(width: width, height: book.isAudio || choice.style.round ? width : width / 0.75)
                 .overlay {
                     if hovering {
                         Label(label, systemImage: book.isAudio ? (label == "Pause" ? "pause.fill" : "play.fill") : "book.fill")

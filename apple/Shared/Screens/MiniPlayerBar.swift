@@ -11,7 +11,7 @@ struct MiniPlayerBar: View {
                 HStack(spacing: 10) {
                     Button { model.show(.playing) } label: {
                         HStack(spacing: 12) {
-                            BookCover(book: book, grid: false, showTitle: false)
+                            BookCover(book: book, grid: false, showTitle: false, playing: player.playing)
                             VStack(alignment: .leading, spacing: 3) {
                                 let title = model.title(book)
                                 let chapter = player.currentChapter?.title ?? ""

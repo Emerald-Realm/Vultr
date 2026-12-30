@@ -74,6 +74,14 @@ struct ReaderScreen: View {
             access = book.root.startAccessingSecurityScopedResource()
             await load()
         }
+        .task(id: book) {
+            // Time counts while Raven is in front, until five minutes after the last key, click or scroll.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(10))
+                let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+                if !Task.isCancelled, NSApp.isActive, idle < 300 { model.player.addReading(seconds: 10) }
+            }
+        }
         .onDisappear {
             if access { book.root.stopAccessingSecurityScopedResource(); access = false }
         }

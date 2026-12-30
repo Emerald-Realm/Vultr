@@ -2,15 +2,19 @@ package voice.features.playbackScreen
 
 import android.content.Intent
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
+import voice.core.ui.RavenSheet
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.retain.retain
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -22,6 +26,8 @@ import dev.zacsweers.metro.Provides
 import voice.core.common.rootGraphAs
 import voice.core.data.BookId
 import voice.core.ui.RavenTheme
+import voice.features.ebook.captions.CaptionsView
+import voice.features.ebook.captions.captionsAvailable
 import voice.features.playbackScreen.history.HistoryGraph
 import voice.features.playbackScreen.history.HistorySheetContent
 import voice.features.playbackScreen.view.AddBookmarkDialog
@@ -75,6 +81,7 @@ fun BookPlayScreen(bookId: BookId) {
       }
     }
   }
+  var captionsOpen by rememberSaveable { mutableStateOf(false) }
   BookPlayView(
     viewState,
     onPlayClick = viewModel::playPause,
@@ -97,6 +104,9 @@ fun BookPlayScreen(bookId: BookId) {
     // Two-pane only when the viewport is wider than tall (tablet landscape / phone landscape).
     // Portrait tablets use the same stacked layout as phones for feature parity.
     useLandscapeLayout = with(LocalConfiguration.current) { screenWidthDp > screenHeightDp },
+    captionsOpen = captionsOpen,
+    onCaptionsClick = { captionsOpen = !captionsOpen }.takeIf { captionsAvailable },
+    captions = { modifier -> CaptionsView(bookId, onClose = { captionsOpen = false }, modifier) },
     snackbarHostState = snackbarHostState,
   )
   if (dialogState != null) {
@@ -127,7 +137,7 @@ fun BookPlayScreen(bookId: BookId) {
       rootGraphAs<HistoryGraph>().historyViewModelFactory.create(bookId)
     }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
+    RavenSheet(
       onDismissRequest = { viewModel.dismissHistorySheet() },
       sheetState = sheetState,
       containerColor = RavenTheme.colors.bgMain,

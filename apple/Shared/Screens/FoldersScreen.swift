@@ -10,9 +10,9 @@ struct FoldersScreen: View {
             if model.folders.isEmpty {
                 EmptyState(
                     icon: .folders,
-                    title: "No book folders",
-                    message: "Add a folder that holds your audiobooks or e-books, or drop one on this window.",
-                    actionTitle: "Add book folder"
+                    title: "No books added",
+                    message: "Add a folder of audiobooks or e-books, or pick single files. You can also drop them on this window.",
+                    actionTitle: "Add books"
                 ) { model.isImportingFolder = true }
             } else {
                 Card {

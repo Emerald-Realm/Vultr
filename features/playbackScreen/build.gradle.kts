@@ -14,6 +14,7 @@ dependencies {
   implementation(projects.core.ui)
   implementation(projects.core.sleeptimer.api)
   implementation(projects.features.sleepTimer)
+  implementation(projects.features.ebook)
 
   implementation(libs.coil)
   implementation(libs.androidxCore)

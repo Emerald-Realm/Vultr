@@ -7,6 +7,7 @@
 -keep class com.sun.jna.** { *; }
 -keep class * implements com.sun.jna.** { *; }
 -keep class voice.features.ebook.voices.PhononTTS$** { *; }
+-keep class voice.features.ebook.captions.TinyAsrEngine$** { *; }
 -dontwarn java.awt.**
 
 # JNA reads Structure fields and their @FieldOrder annotation by reflection, and calls callbacks

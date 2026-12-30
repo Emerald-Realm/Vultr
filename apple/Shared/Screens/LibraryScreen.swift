@@ -20,8 +20,13 @@ struct LibraryScreen: View {
     private var layout: LibraryLayout { choice.value.wrappedValue }
     @AppStorage(PreferenceKey.libraries) private var libraries = LibraryMode.audio
     @State private var width: CGFloat = 0
-    @State private var shelf = Shelf.all
+    @AppStorage private var shelf: Shelf
     @AppStorage(PreferenceKey.sort) private var sort = LibrarySort.title
+
+    init(kind: Kind) {
+        self.kind = kind
+        _shelf = AppStorage(wrappedValue: .all, kind == .audio ? PreferenceKey.audioShelf : PreferenceKey.ebookShelf)
+    }
 
     var body: some View {
         let audio = kind == .audio && libraries != .together
@@ -50,8 +55,8 @@ struct LibraryScreen: View {
             } else if books.isEmpty {
                 EmptyState(icon: audio ? .audio : .ebooks,
                            title: libraries == .together ? "Add your books" : model.folders.isEmpty ? (audio ? "Add your first audiobook" : "Add your first e-book") : (audio ? "No audiobooks found" : "No e-books found"),
-                           message: libraries == .together ? "Choose a folder containing audiobooks or e-books." : audio ? "Choose a folder or drop it here. Raven groups audio tracks in each subfolder into one book." :
-                               "Add a folder with EPUB, PDF, Word, rich text, HTML, plain text or Markdown files.",
+                           message: libraries == .together ? "Choose a folder, or pick single audiobooks and e-books." : audio ? "Choose a folder or single files such as MP3, MP4 and M4B, or drop them here. Raven groups audio tracks in each subfolder into one book." :
+                               "Add a folder or single EPUB, PDF, Word, rich text, HTML, plain text or Markdown files.",
                            actionTitle: "Add books") { model.isImportingFolder = true }
             } else {
                 VStack(spacing: 20) {

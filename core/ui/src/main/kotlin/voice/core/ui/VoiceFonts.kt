@@ -26,22 +26,29 @@ val HostGrotesk: FontFamily = FontFamily(
   hostGroteskFont(FontWeight.Bold),
 )
 
+/** All lines get about the same length, so no text ends with one lonely word on its last line. */
+val BalancedLines: LineBreak = LineBreak(
+  strategy = LineBreak.Strategy.Balanced,
+  strictness = LineBreak.Strictness.Normal,
+  wordBreak = LineBreak.WordBreak.Default,
+)
+
 val VoiceTypography: Typography = Typography().run {
   copy(
-    displayLarge = displayLarge.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
-    displayMedium = displayMedium.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
-    displaySmall = displaySmall.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
-    headlineLarge = headlineLarge.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
-    headlineMedium = headlineMedium.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
-    headlineSmall = headlineSmall.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
-    titleLarge = titleLarge.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
-    titleMedium = titleMedium.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
-    titleSmall = titleSmall.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
-    bodyLarge = bodyLarge.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
-    bodyMedium = bodyMedium.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
-    bodySmall = bodySmall.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
-    labelLarge = labelLarge.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
-    labelMedium = labelMedium.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
-    labelSmall = labelSmall.copy(fontFamily = HostGrotesk, lineBreak = LineBreak.Paragraph),
+    displayLarge = displayLarge.copy(fontFamily = HostGrotesk, lineBreak = BalancedLines),
+    displayMedium = displayMedium.copy(fontFamily = HostGrotesk, lineBreak = BalancedLines),
+    displaySmall = displaySmall.copy(fontFamily = HostGrotesk, lineBreak = BalancedLines),
+    headlineLarge = headlineLarge.copy(fontFamily = HostGrotesk, lineBreak = BalancedLines),
+    headlineMedium = headlineMedium.copy(fontFamily = HostGrotesk, lineBreak = BalancedLines),
+    headlineSmall = headlineSmall.copy(fontFamily = HostGrotesk, lineBreak = BalancedLines),
+    titleLarge = titleLarge.copy(fontFamily = HostGrotesk, lineBreak = BalancedLines),
+    titleMedium = titleMedium.copy(fontFamily = HostGrotesk, lineBreak = BalancedLines),
+    titleSmall = titleSmall.copy(fontFamily = HostGrotesk, lineBreak = BalancedLines),
+    bodyLarge = bodyLarge.copy(fontFamily = HostGrotesk, lineBreak = BalancedLines),
+    bodyMedium = bodyMedium.copy(fontFamily = HostGrotesk, lineBreak = BalancedLines),
+    bodySmall = bodySmall.copy(fontFamily = HostGrotesk, lineBreak = BalancedLines),
+    labelLarge = labelLarge.copy(fontFamily = HostGrotesk, lineBreak = BalancedLines),
+    labelMedium = labelMedium.copy(fontFamily = HostGrotesk, lineBreak = BalancedLines),
+    labelSmall = labelSmall.copy(fontFamily = HostGrotesk, lineBreak = BalancedLines),
   )
 }

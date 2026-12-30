@@ -45,7 +45,7 @@ class SelectCoverFromInternetViewModel(
       val content = bookRepository.get(bookId)?.content
       bookNameWithAuthor = BookNameWithAuthor(
         bookName = content?.name ?: "",
-        author = content?.author ?: "",
+        author = content?.author?.takeIf { it.isNotBlank() },
       )
     }
     bookNameWithAuthor ?: return ViewState.Loading("")

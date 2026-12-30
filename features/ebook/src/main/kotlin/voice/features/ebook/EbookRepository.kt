@@ -8,13 +8,19 @@ import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import voice.core.data.ebook.EbookDao
@@ -59,11 +65,17 @@ class EbookRepository(
 
   fun progress(): kotlinx.coroutines.flow.StateFlow<List<ReadingProgress>> = progressFlow
 
+  /** The books in the Completed tab. */
+  fun completed(): Flow<List<SourceDocument>> = kotlinx.coroutines.flow.combine(documents(Libraries.EBOOK), progress()) { books, progress ->
+    val byId = progress.associateBy { it.documentId }
+    books.orEmpty().filter { byId[it.id].category() == ReadingCategory.Completed }
+  }
+
   fun document(id: String): Flow<SourceDocument?> = dao.documentFlow(id)
 
   suspend fun getDocument(id: String): SourceDocument? = dao.document(id)
 
-  /** Imports a document by reference. The source file is never copied or changed. */
+  /** Imports a document by reference. The source file is never copied, unpacked or changed. */
   suspend fun import(
     uri: Uri,
     addToEbookLibrary: Boolean,
@@ -78,6 +90,10 @@ class EbookRepository(
       dao.documentBySource(uri.toString())?.let { existing ->
         if (addToEbookLibrary) dao.putMembership(LibraryMembership(existing.id, Libraries.EBOOK, System.currentTimeMillis()))
         return@withContext ImportResult.Imported(existing, alreadyPresent = true)
+      }
+      // Raven reads the book from this file each time, so access must outlast a restart.
+      if (!keepsAccess(uri)) {
+        return@withContext ImportResult.Rejected("Raven cannot keep access to this file. Copy it to this phone and try again.")
       }
       val (name, size) = nameAndSize(uri)
       val head = context.contentResolver.openInputStream(uri)?.use { it.readHead(4096) } ?: error("Cannot open file")
@@ -107,13 +123,14 @@ class EbookRepository(
           }
         }
       } else {
-        val manifest = DocumentConverter.convert(format, { context.contentResolver.openInputStream(uri)!! }, workDir(id), fallbackTitle)
-        File(workDir(id), MANIFEST).writeText(json.encodeToString(DocumentManifest.serializer(), manifest))
+        val book = openOriginal(uri, format, fallbackTitle)
+        val manifest = book.manifest()
+        saveManifest(id, manifest)
         title = manifest.title?.takeIf { it.isNotBlank() } ?: fallbackTitle
         author = manifest.author
         chapterCount = manifest.chapters.size
         description = manifest.description
-        cover = manifest.coverFile?.let { File(workDir(id), it) }?.takeIf { it.exists() }
+        cover = manifest.coverFile?.let { path -> book.resource(path)?.let { saveCover(id, path, it) } }
       }
       val bounds = cover?.let { file ->
         BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeFile(file.path, it) }
@@ -249,21 +266,202 @@ class EbookRepository(
     dao.removeMembership(documentId, Libraries.EBOOK)
   }
 
-  /** Rebuilds the reader chapters when the app storage was cleared. */
+  private val openBooks = object : LinkedHashMap<String, OpenBook>(4, 0.75f, true) {
+    override fun removeEldestEntry(eldest: Map.Entry<String, OpenBook>) = size > 2
+  }
+
+  /** Opens the listener's own file, or the unpacked copy of an earlier version when that file is gone. */
+  internal suspend fun openBook(listed: SourceDocument): OpenBook = withContext(Dispatchers.IO) {
+    settleOldCopy(listed.id)
+    val document = dao.document(listed.id) ?: listed
+    synchronized(openBooks) { openBooks[document.id] } ?: run {
+      val format = DocumentFormat.valueOf(document.format)
+      val book = try {
+        openOriginal(Uri.parse(document.sourceUri), format, document.title)
+      } catch (e: Exception) {
+        Logger.w(e, "The original of ${document.id} cannot be opened")
+        openOldCopy(document, format) ?: throw e
+      }
+      synchronized(openBooks) { openBooks[document.id] = book }
+      book
+    }
+  }
+
+  /** Drops the open book, so the next use looks at the listener's file again. */
+  internal fun closeBook(documentId: String) {
+    synchronized(openBooks) { openBooks.remove(documentId) }
+  }
+
+  fun returnOldCopies() {
+    cacheScope.launch {
+      dao.allDocuments().forEach { document ->
+        try {
+          settleOldCopy(document.id)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          Logger.w(e, "Could not settle the old copy of ${document.id}")
+        }
+      }
+    }
+  }
+
+  private val settleLock = Mutex()
+  private val settleLocks = mutableMapOf<String, Mutex>()
+  private val settled = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+  /**
+   * Removes the copy that an earlier version unpacked, once the listener's own file is proven to
+   * give the same chapters. When that file is gone, it is made again from the copy first. Runs
+   * once per app start and before the book opens, so an open book never loses its files.
+   */
+  private suspend fun settleOldCopy(documentId: String) {
+    if (documentId in settled) return
+    settleLock.withLock { settleLocks.getOrPut(documentId) { Mutex() } }.withLock {
+      if (documentId in settled) return
+      settleUnlocked(documentId)
+      settled += documentId
+    }
+  }
+
+  private suspend fun settleUnlocked(documentId: String) {
+    val folder = workDir(documentId)
+    if (folder.listFiles().orEmpty().none { it.name != MANIFEST }) return
+    val document = dao.document(documentId) ?: return
+    val unfinished = File(folder, UNFINISHED)
+    if (unfinished.exists()) {
+      BookReturn(context).remove(Uri.parse(unfinished.readText()))
+      unfinished.delete()
+    }
+    if (givesAllChapters(document, Uri.parse(document.sourceUri))) return removeOldCopy(document)
+
+    // Only an EPUB copy has all that its file had. A book taken out of the library stays as it is.
+    if (document.format != DocumentFormat.EPUB.name || !EpubRebuilder.canRebuild(folder) || dao.libraries(documentId).isEmpty()) return
+    val original = Uri.parse(document.sourceUri)
+    if (canRead(original)) return
+    val home = bookHome(original.authority, runCatching { DocumentsContract.getDocumentId(original) }.getOrNull()) ?: return
+    val returned = BookReturn(context).put(
+      original = original,
+      home = home,
+      name = epubName(home.name, document.title),
+      noteTarget = { unfinished.writeText(it.toString()) },
+      write = { EpubRebuilder.rebuild(folder, it) },
+    ) ?: run {
+      unfinished.delete()
+      return
+    }
+    val source = listOf(original, returned).firstOrNull { givesAllChapters(document, it) }
+    if (source == null) {
+      BookReturn(context).remove(returned)
+      unfinished.delete()
+      return
+    }
+    val updated = document.copy(sourceUri = source.toString())
+    updateDocument(documentId) { it.copy(sourceUri = source.toString()) }
+    unfinished.delete()
+    removeOldCopy(updated)
+    Logger.i("Returned the file of $documentId")
+  }
+
+  private fun canRead(uri: Uri): Boolean =
+    runCatching { context.contentResolver.openFileDescriptor(uri, "r")?.use { true } }.getOrNull() ?: false
+
+  private fun givesAllChapters(
+    document: SourceDocument,
+    uri: Uri,
+  ): Boolean = runCatching {
+    val book = openOriginal(uri, DocumentFormat.valueOf(document.format), document.title)
+    val chapters = (readManifest(document.id) ?: book.manifest()).chapters
+    chapters.isNotEmpty() && chapters.all { book.chapterHtml(it.file).isNotEmpty() }
+  }.getOrDefault(false)
+
+  private suspend fun removeOldCopy(document: SourceDocument) {
+    val folder = workDir(document.id)
+    val cover = document.coverPath?.let(::File)
+    if (cover != null && cover.isFile && cover.canonicalPath.startsWith(folder.canonicalPath + File.separator)) {
+      val kept = saveCover(document.id, cover.name, cover.readBytes())
+      updateDocument(document.id) { it.copy(coverPath = kept.path) }
+    }
+    folder.listFiles().orEmpty().filter { it.name != MANIFEST }.forEach { it.deleteRecursively() }
+    closeBook(document.id)
+  }
+
+  private fun openOriginal(
+    uri: Uri,
+    format: DocumentFormat,
+    title: String,
+  ): OpenBook {
+    fun stream() = checkNotNull(context.contentResolver.openInputStream(uri)) { "Cannot open file" }
+    if (format != DocumentFormat.EPUB) {
+      val book = DocumentConverter.convert(format, MemoryFiles(emptyMap()), ::stream, title)
+      return OpenBook(MemoryFiles(emptyMap())) { book }
+    }
+    val files = try {
+      ZipFiles { ParcelFileDescriptor.AutoCloseInputStream(checkNotNull(context.contentResolver.openFileDescriptor(uri, "r"))).channel }
+    } catch (e: Exception) {
+      Logger.w(e, "No direct access to $uri, reading it into memory")
+      MemoryFiles.fromZip(stream())
+    }
+    check("META-INF/container.xml" in files) { "EPUB has no container.xml" }
+    return OpenBook(files) { DocumentConverter.convert(format, files, ::stream, title) }
+  }
+
+  private fun openOldCopy(
+    document: SourceDocument,
+    format: DocumentFormat,
+  ): OpenBook? {
+    val chapters = readManifest(document.id)?.chapters ?: return null
+    val files = FolderFiles(workDir(document.id))
+    val rebuildable = format == DocumentFormat.EPUB && EpubRebuilder.canRebuild(workDir(document.id))
+    if (!rebuildable && chapters.none { it.file in files }) return null
+    return OpenBook(files) {
+      check(rebuildable) { "The old copy has no such chapter" }
+      DocumentConverter.convert(format, files, { error("EPUB is read from its files") }, document.title)
+    }
+  }
+
+  private fun keepsAccess(uri: Uri): Boolean {
+    if (uri.scheme != "content") return true
+    val tree = if (DocumentsContract.isTreeUri(uri)) DocumentsContract.getTreeDocumentId(uri) else null
+    return context.contentResolver.persistedUriPermissions.any { kept ->
+      kept.isReadPermission && (
+        kept.uri == uri ||
+          tree != null && kept.uri.authority == uri.authority && DocumentsContract.isTreeUri(kept.uri) &&
+          DocumentsContract.getTreeDocumentId(kept.uri) == tree
+        )
+    }
+  }
+
+  private fun readManifest(documentId: String): DocumentManifest? = File(workDir(documentId), MANIFEST).takeIf { it.exists() }
+    ?.let { runCatching { json.decodeFromString(DocumentManifest.serializer(), it.readText()) }.getOrNull() }
+
+  private fun saveManifest(
+    documentId: String,
+    manifest: DocumentManifest,
+  ) {
+    File(workDir(documentId).apply { mkdirs() }, MANIFEST).writeText(json.encodeToString(DocumentManifest.serializer(), manifest))
+  }
+
+  private fun saveCover(
+    id: String,
+    path: String,
+    bytes: ByteArray,
+  ): File = File(context.filesDir, "ebook-covers/$id.${path.substringAfterLast('.', "jpg")}").apply {
+    parentFile?.mkdirs()
+    writeBytes(bytes)
+  }
+
+  /** The chapter list, worked out again when it is missing or from an older version. */
   suspend fun manifest(document: SourceDocument): DocumentManifest? = withContext(Dispatchers.IO) {
     val format = DocumentFormat.valueOf(document.format)
     if (!format.reflowable) return@withContext null
-    val file = File(workDir(document.id), MANIFEST)
-    val saved = file.takeIf { it.exists() }?.let { runCatching { json.decodeFromString(DocumentManifest.serializer(), it.readText()) }.getOrNull() }
+    val saved = readManifest(document.id)
     if (saved != null && !needsNewChapters(document, format, saved)) return@withContext saved
-    val uri = Uri.parse(document.sourceUri)
-    val manifest = runCatching {
-      DocumentConverter.convert(format, { context.contentResolver.openInputStream(uri)!! }, workDir(document.id), document.title)
-    }.getOrElse { error ->
-      // The original file is gone or unreadable; an older chapter list still opens the book.
+    val manifest = runCatching { openBook(document).manifest() }.getOrElse { error ->
+      // The file cannot be read now; an older chapter list still shows what the book holds.
       if (saved != null) return@withContext saved else throw error
     }
-    file.writeText(json.encodeToString(DocumentManifest.serializer(), manifest))
+    saveManifest(document.id, manifest)
     if (manifest.chapters.size != document.chapterCount) {
       dao.document(document.id)?.let { dao.putDocument(it.copy(chapterCount = manifest.chapters.size)) }
     }
@@ -284,12 +482,20 @@ class EbookRepository(
     return readAlong.listFiles()?.none { it.name.endsWith(".json") && it.name != "voices.json" } ?: true
   }
 
-  fun workDir(documentId: String): File = File(context.filesDir, "ebooks/$documentId")
+  /** Holds the chapter list, and for books from earlier versions an unpacked copy. */
+  private fun workDir(documentId: String): File = File(context.filesDir, "ebooks/$documentId")
 
-  suspend fun readingProgress(documentId: String): ReadingProgress? = dao.progress(documentId)
+  private val progressLock = Mutex()
+
+  suspend fun readingProgress(documentId: String): ReadingProgress? = progressLock.withLock { dao.progress(documentId) }
 
   suspend fun saveProgress(progress: ReadingProgress) {
-    dao.putProgress(progress)
+    progressLock.withLock { dao.putProgress(progress) }
+  }
+
+  /** Saves in call order and outlives the reader, so the last line is kept when it closes. */
+  fun saveProgressNow(progress: ReadingProgress) {
+    cacheScope.launch(start = CoroutineStart.UNDISPATCHED) { saveProgress(progress) }
   }
 
   suspend fun globalSettings(): ReadingSettings = dao.settings(GLOBAL)?.let(::decodeSettings) ?: ReadingSettings()
@@ -341,11 +547,34 @@ class EbookRepository(
     return uri.lastPathSegment to 0L
   }
 
+  /** Some sources (cloud storage, chat apps, the Downloads list) give a name but no folder. */
+  private fun hiddenPath(uri: Uri): String {
+    fun column(name: String) = runCatching {
+      context.contentResolver.query(uri, arrayOf(name), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+    }.getOrNull()
+    val name = column(OpenableColumns.DISPLAY_NAME)
+    if (uri.authority == MediaStore.AUTHORITY) {
+      val folder = column(MediaStore.MediaColumns.RELATIVE_PATH)?.trim('/')
+      if (folder != null && name != null) return "Internal storage/$folder/$name"
+    }
+    val provider = uri.authority?.let { context.packageManager.resolveContentProvider(it, 0) }?.loadLabel(context.packageManager)
+    return listOfNotNull(provider ?: "Location not known", name).joinToString("/")
+  }
+
+  internal suspend fun fileLocation(listed: SourceDocument): EbookFileLocation = withContext(Dispatchers.IO) {
+    settleOldCopy(listed.id)
+    val document = dao.document(listed.id) ?: listed
+    val uri = Uri.parse(document.sourceUri)
+    val documentId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
+    EbookFileLocation(readablePath(uri.authority, documentId) ?: hiddenPath(uri), canRead(uri))
+  }
+
   fun openPdf(document: SourceDocument): ParcelFileDescriptor? = context.contentResolver.openFileDescriptor(Uri.parse(document.sourceUri), "r")
 
   private companion object {
     const val GLOBAL = "global"
     const val MANIFEST = "raven_manifest.json"
+    const val UNFINISHED = "raven_return.txt"
   }
 }
 

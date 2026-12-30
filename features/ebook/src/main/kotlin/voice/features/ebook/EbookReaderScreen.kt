@@ -5,6 +5,8 @@ import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Box
 import voice.core.ui.R as UiR
 import voice.core.data.ChapterId
@@ -24,7 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import voice.core.ui.RavenSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,13 +59,15 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.draw.clip
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarHostState
 import voice.core.common.rootGraphAs
 import voice.core.data.ebook.ReadingProgress
 import voice.core.data.ebook.SourceDocument
 import voice.core.ui.RavenTheme
-import java.io.File
 
 @Composable
 fun EbookReaderScreen(documentId: String) {
@@ -114,11 +119,19 @@ private fun ReflowableReader(document: SourceDocument) {
   val player = graph.ebookPlayer
   val scope = rememberCoroutineScope()
   var manifest by remember { mutableStateOf<DocumentManifest?>(null) }
+  var book by remember { mutableStateOf<OpenBook?>(null) }
+  // The chapter's file and its text, read from the book off the main thread.
+  var page by remember { mutableStateOf<Pair<String, String>?>(null) }
   var failed by remember { mutableStateOf(false) }
+  var showLocation by remember { mutableStateOf(false) }
   var chapterIndex by remember { mutableIntStateOf(-1) }
   var fraction by remember { mutableFloatStateOf(0f) }
-  var startFraction by remember { mutableFloatStateOf(0f) }
+  // True at the end of the chapter, where the line at the top is still short of the last one.
+  var atEnd by remember { mutableStateOf(false) }
+  // Counts requests to show a place, so the same place can be asked for twice.
+  var pageRequest by remember { mutableIntStateOf(0) }
   var controls by remember { mutableStateOf(true) }
+  var recordedOpen by remember { mutableStateOf(false) }
   var showToc by remember { mutableStateOf(false) }
   var showSettings by remember { mutableStateOf(false) }
   var convertChapter by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -140,29 +153,54 @@ private fun ReflowableReader(document: SourceDocument) {
   val converted = remember(conversionState.milestone, audioBookId) { converter.convertedChapters(document) }
 
   LaunchedEffect(document.id) {
+    repository.closeBook(document.id)
+    book = runCatching { repository.openBook(document) }.getOrNull()
     manifest = runCatching { repository.manifest(document) }.getOrNull()
-    failed = manifest == null
+    failed = manifest == null || book == null
     val saved = repository.readingProgress(document.id)
     chapterIndex = (saved?.chapterIndex ?: 0).coerceIn(0, ((manifest?.chapters?.size ?: 1) - 1).coerceAtLeast(0))
-    startFraction = saved?.chapterFraction ?: 0f
-    fraction = startFraction
+    fraction = saved?.chapterFraction ?: 0f
+    atEnd = fraction >= 1f
+  }
+
+  LaunchedEffect(book, manifest, chapterIndex) {
+    val open = book ?: return@LaunchedEffect
+    val path = manifest?.chapters?.getOrNull(chapterIndex)?.file ?: return@LaunchedEffect
+    val html = withContext(Dispatchers.IO) { runCatching { open.chapterHtml(path) }.getOrNull() }
+    if (html == null) failed = true else page = path to html
   }
 
   fun save() {
     val count = manifest?.chapters?.size ?: return
     if (chapterIndex < 0) return
-    scope.launch {
-      repository.saveProgress(
-        ReadingProgress(
-          documentId = document.id,
-          chapterIndex = chapterIndex,
-          chapterFraction = fraction,
-          pdfPage = 0,
-          pdfMode = "",
-          progress = ((chapterIndex + fraction) / count).coerceIn(0f, 1f),
-          lastOpenedAt = System.currentTimeMillis(),
-        ),
-      )
+    repository.saveProgressNow(
+      ReadingProgress(
+        documentId = document.id,
+        chapterIndex = chapterIndex,
+        chapterFraction = fraction,
+        pdfPage = 0,
+        pdfMode = "",
+        progress = ((chapterIndex + if (atEnd) 1f else fraction) / count).coerceIn(0f, 1f),
+        lastOpenedAt = System.currentTimeMillis(),
+      ),
+    )
+  }
+
+  fun record(
+    action: ReadingAction,
+    target: String? = null,
+  ) {
+    if (chapterIndex < 0) return
+    graph.readingHistory.add(
+      document.id,
+      ReadingPlace(System.currentTimeMillis(), action, chapterIndex, if (atEnd) 1f else fraction, target),
+    )
+  }
+
+  LaunchedEffect(chapterIndex >= 0, manifest) {
+    if (chapterIndex >= 0 && manifest != null && !recordedOpen) {
+      recordedOpen = true
+      record(ReadingAction.Opened)
     }
   }
 
@@ -188,7 +226,7 @@ private fun ReflowableReader(document: SourceDocument) {
   fun listenFromHere(index: Int, at: Float) {
     val sentences = ReadAlong.sentences(converter.segments(document, index))
     val startMs = if (at <= 0.02f) 0L else sentences.getOrNull((sentences.size * at).toInt().coerceAtMost(sentences.lastIndex))?.startMs ?: 0L
-    if (!startAudio(index, startMs)) convertChapter = index
+    if (startAudio(index, startMs)) record(ReadingAction.Listened) else convertChapter = index
   }
 
   /**
@@ -214,11 +252,32 @@ private fun ReflowableReader(document: SourceDocument) {
         }
       }
     }
+    val turned = index != chapterIndex
     chapterIndex = index
-    startFraction = at
     fraction = at
+    atEnd = at >= 1f
+    pageRequest++
     highlighted = null
     save()
+    if (turned && at == 0f) record(ReadingAction.NewChapter)
+  }
+
+  /** Goes far away in the book. The place left goes to the history, and a tap on "Go back" returns to it. */
+  fun jump(
+    index: Int,
+    at: Float,
+  ) {
+    val titles = manifest?.chapters ?: return
+    val from = chapterIndex
+    val fromFraction = if (atEnd) 1f else fraction
+    if (index !in titles.indices) return
+    record(ReadingAction.Jumped, titles[index].title)
+    openChapter(index, at)
+    scope.launch {
+      snackbar.currentSnackbarData?.dismiss()
+      val result = snackbar.showSnackbar("You were in ${titles[from].title}", actionLabel = "Go back", duration = SnackbarDuration.Long)
+      if (result == SnackbarResult.ActionPerformed) openChapter(from, fromFraction)
+    }
   }
 
   val segments = remember(chapterIndex, conversionState.milestone) { if (chapterIndex >= 0) converter.segments(document, chapterIndex) else emptyList() }
@@ -269,7 +328,12 @@ private fun ReflowableReader(document: SourceDocument) {
     }
   }
 
-  DisposableEffect(Unit) { onDispose { save() } }
+  DisposableEffect(Unit) {
+    onDispose {
+      save()
+      record(ReadingAction.Stopped)
+    }
+  }
 
   val latestOpen by rememberUpdatedState(::openChapter)
   val latestSave by rememberUpdatedState(::save)
@@ -280,8 +344,9 @@ private fun ReflowableReader(document: SourceDocument) {
   }
   val bridge = remember {
     ReaderBridge(
-      onPosition = { value ->
+      onPosition = { value, end ->
         fraction = value
+        atEnd = end
         latestSave()
       },
       onNext = { latestOpen(chapterIndex + 1, 0f, true) },
@@ -300,13 +365,19 @@ private fun ReflowableReader(document: SourceDocument) {
     chapterHasAudio -> BarMode.Ready
     else -> null
   }
-  Box(Modifier.fillMaxSize().background(RavenTheme.colors.bgMain)) {
+  Box(Modifier.fillMaxSize().background(RavenTheme.colors.bgMain).then(rememberReadingTimeModifier(document.id))) {
     when {
-      failed -> Text("Raven could not open this book.", Modifier.align(Alignment.Center).padding(32.dp))
-      chapters == null || settings == null || chapterIndex < 0 -> Unit
+      failed -> Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+          "Raven could not open this book. Its file was deleted, moved or changed, or Raven lost access to it.",
+          textAlign = TextAlign.Center,
+          color = RavenTheme.colors.title,
+        )
+        TextButton(onClick = { showLocation = true }) { Text("View location") }
+      }
+      chapters == null || settings == null || chapterIndex < 0 || page?.first != chapters[chapterIndex].file -> Unit
       else -> {
-        val chapter = chapters[chapterIndex]
-        val file = File(repository.workDir(document.id), chapter.file)
+        val (path, text) = checkNotNull(page)
         val nextTitle = chapters.getOrNull(chapterIndex + 1)?.title
         AndroidView(
           // The player bar stays on screen, so the page ends above it.
@@ -314,27 +385,29 @@ private fun ReflowableReader(document: SourceDocument) {
           factory = { context ->
             WebView(context).apply {
               this.settings.javaScriptEnabled = true
-              this.settings.allowFileAccess = true
+              this.settings.allowFileAccess = false
               this.settings.blockNetworkLoads = true
               // Paint the reader's own background before the page loads, instead of white.
               setBackgroundColor(android.graphics.Color.TRANSPARENT)
               addJavascriptInterface(bridge, "Raven")
+              book?.let { webViewClient = BookPageClient(it) }
               webView = this
             }
           },
           update = { view ->
             val look = settings.pageLook()
-            val key = "${file.path}|$look|$dark|$startFraction|$nextTitle"
+            val key = "$path|$look|$dark|$pageRequest|$nextTitle"
             if (view.tag != key) {
               view.tag = key
               highlighted = null
-              val html = ReaderHtml.wrap(file.readText(), look, dark, startFraction, nextTitle)
-              view.loadDataWithBaseURL("file://${file.parent}/", html, "text/html", "utf-8", null)
+              val html = ReaderHtml.wrap(text, look, dark, Snapshot.withoutReadObservation { fraction }, nextTitle)
+              view.loadDataWithBaseURL(BookPageClient.baseUrl(path), html, "text/html", "utf-8", null)
             }
           },
         )
       }
     }
+    if (showLocation) EbookFileLocationDialog(document, onDismiss = { showLocation = false })
     if (controls && chapters != null && chapterIndex >= 0) {
       Surface(Modifier.fillMaxWidth().align(Alignment.TopCenter), color = RavenTheme.colors.bgMain) {
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -347,7 +420,7 @@ private fun ReflowableReader(document: SourceDocument) {
             fontSize = 15.sp,
             color = RavenTheme.colors.title,
           )
-          IconAction(UiR.drawable.ic_mage_playlist, "Table of contents") { showToc = true }
+          IconAction(UiR.drawable.ic_mage_playlist, "Contents and history") { showToc = true }
           if (!chapterHasAudio) {
             IconAction(UiR.drawable.ic_mage_heaphone, "Make audio for this chapter") { convertChapter = chapterIndex }
           }
@@ -356,7 +429,15 @@ private fun ReflowableReader(document: SourceDocument) {
       }
     }
     Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
-      SnackbarHost(snackbar)
+      SnackbarHost(snackbar) {
+        Snackbar(
+          it,
+          shape = RoundedCornerShape(12.dp),
+          containerColor = RavenTheme.colors.title,
+          contentColor = RavenTheme.colors.bgMain,
+          actionColor = RavenTheme.colors.primary,
+        )
+      }
       if (controls && chapters != null && chapterIndex >= 0) {
         Surface(Modifier.fillMaxWidth(), color = RavenTheme.colors.bgMain) {
           Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -364,7 +445,7 @@ private fun ReflowableReader(document: SourceDocument) {
               Text("Previous", color = if (chapterIndex > 0) RavenTheme.colors.title else RavenTheme.colors.caption)
             }
             Text(
-              "${chapterIndex + 1} of ${chapters.size} · ${(fraction * 100).toInt()}%",
+              "${chapterIndex + 1} of ${chapters.size} · ${((if (atEnd) 1f else fraction) * 100).toInt()}%",
               Modifier.weight(1f),
               fontSize = 12.sp,
               color = RavenTheme.colors.caption,
@@ -416,51 +497,32 @@ private fun ReflowableReader(document: SourceDocument) {
   }
 
   if (showToc && chapters != null) {
-    ModalBottomSheet(
-      onDismissRequest = { showToc = false },
-      containerColor = RavenTheme.colors.bgMain,
-      contentColor = RavenTheme.colors.title,
-      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
-      Column(Modifier.navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
-        Text("Table of contents", style = MaterialTheme.typography.titleLarge)
-        LazyColumn(Modifier.heightIn(max = 480.dp)) {
-          itemsIndexed(chapters) { index, chapter ->
-            Row(
-              Modifier
-                .fillMaxWidth()
-                .clickable {
-                  showToc = false
-                  openChapter(index, 0f)
-                }
-                .padding(vertical = 2.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Text(
-                chapter.title,
-                Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = if (index == chapterIndex) RavenTheme.colors.primary else RavenTheme.colors.title,
-              )
-              ChapterAudioSlot(
-                hasAudio = index in converted,
-                onPlay = {
-                  // Read-along stays in the reader: open the chapter and play it here.
-                  showToc = false
-                  openChapter(index, 0f, byListener = false)
-                  if (!startAudio(index, 0L)) convertChapter = index
-                },
-                onMake = {
-                  showToc = false
-                  convertChapter = index
-                },
-              )
-            }
-          }
-        }
-      }
-    }
+    ContentsSheet(
+      documentId = document.id,
+      chapters = remember(chapters) { chapters.map { it.title } },
+      current = chapterIndex,
+      converted = converted,
+      onOpen = { index ->
+        showToc = false
+        if (index != chapterIndex) jump(index, 0f)
+      },
+      onPlay = { index ->
+        // Read-along stays in the reader: open the chapter and play it here.
+        showToc = false
+        if (index != chapterIndex) record(ReadingAction.Jumped, chapters[index].title)
+        openChapter(index, 0f, byListener = false)
+        if (!startAudio(index, 0L)) convertChapter = index
+      },
+      onMake = { index ->
+        showToc = false
+        convertChapter = index
+      },
+      onReturn = { place ->
+        showToc = false
+        jump(place.chapter, place.fraction)
+      },
+      onDismiss = { showToc = false },
+    )
   }
 
   if (showSettings && settingsState != null) {
@@ -468,7 +530,6 @@ private fun ReflowableReader(document: SourceDocument) {
       state = settingsState,
       reflowable = true,
       onChange = { newSettings, bookOnly ->
-        startFraction = fraction
         updateSettings(newSettings, bookOnly)
       },
       onDismiss = { showSettings = false },
@@ -573,17 +634,27 @@ private fun clock(ms: Long): String {
 }
 
 internal class ReaderBridge(
-  private val onPosition: (Float) -> Unit,
+  private val onPosition: (Float, Boolean) -> Unit,
   private val onNext: () -> Unit,
   private val onPrevious: () -> Unit,
   private val onToggle: () -> Unit,
   private val onReadFromHere: (String) -> (() -> Unit)? = { null },
+  private val onPage: (Int) -> Unit = {},
 ) {
   private val main = Handler(Looper.getMainLooper())
 
   @JavascriptInterface
-  fun onPosition(value: Float) {
-    main.post { onPosition(value.coerceIn(0f, 1f)) }
+  fun onPosition(
+    value: Float,
+    atEnd: Boolean,
+  ) {
+    main.post { onPosition.invoke(value.coerceIn(0f, 1f), atEnd) }
+  }
+
+  /** A page of a PDF in text mode, counted from 0. */
+  @JavascriptInterface
+  fun onPage(index: Int) {
+    main.post { onPage.invoke(index) }
   }
 
   @JavascriptInterface

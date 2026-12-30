@@ -271,6 +271,13 @@ final class BookPlayer: NSObject, AVAudioPlayerDelegate {
         persist()
     }
 
+    /// Reading time fills the same hours as listening. While audio plays, the player counts it.
+    func addReading(seconds: Double) {
+        guard !playing, seconds > 0 else { return }
+        listenedMs += Int64(seconds * 1000)
+        persist()
+    }
+
     private func persist() {
         defaults.set(try? JSONEncoder().encode(marks), forKey: "raven.positions")
         defaults.set(listenedMs, forKey: "raven.listenedMs")

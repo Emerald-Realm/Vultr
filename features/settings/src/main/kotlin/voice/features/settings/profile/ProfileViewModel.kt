@@ -14,6 +14,7 @@ import voice.core.data.ReaderProfile
 import voice.core.data.isFinished
 import voice.core.data.listening.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import voice.core.data.listening.ListeningStats
 import voice.core.data.repo.ListeningStatsRepo
 import voice.core.data.store.ReaderProfileStore
@@ -26,18 +27,33 @@ class ProfileViewModel(
     private val bookRepo: voice.core.data.repo.BookRepository,
     @voice.core.data.store.InterfacePreferencesStore private val interfaceStore: DataStore<voice.core.data.InterfacePreferences>,
     private val navigator: Navigator,
+    ebookRepository: voice.features.ebook.EbookRepository,
+    private val audiobookConverter: voice.features.ebook.AudiobookConverter,
     dispatcherProvider: DispatcherProvider,
 ) {
     private val mainScope = MainScope(dispatcherProvider)
     private val state =
-        combine(profileStore.data, listeningStatsRepo.stats, interfaceStore.data, bookRepo.flow()) { profile, stats, prefs, books ->
-            val finished = books.filter { it.isFinished }.map { it.id.value }.toSet()
-            profile.toViewState(stats, finished).copy(interfaceMode = prefs.mode)
-        }
+        combine(
+            profileStore.data,
+            listeningStatsRepo.stats,
+            interfaceStore.data,
+            bookRepo.flow(),
+            ebookRepository.completed(),
+        ) { profile, stats, prefs, books, ebooks ->
+            val audiobooks = books.filter { it.isFinished }.map { it.id.value }.toSet()
+            // An audiobook made from an e-book is the same book, so it counts once.
+            val completed = audiobooks + ebooks.map { audiobookConverter.audiobookId(it)?.value ?: it.id }
+            profile.toViewState(stats, completed).copy(interfaceMode = prefs.mode)
+        }.flowOn(dispatcherProvider.io)
 
     @Composable
     fun viewState(): ProfileViewState {
-        val value by remember { state }.collectAsState(ProfileViewState())
+        // The badge and the look are known already, so the page does not start with others.
+        val reader = voice.core.ui.LocalReaderBadge.current
+        val initial = ProfileViewState(interfaceMode = voice.core.ui.LocalInterfacePreferences.current.mode)
+        val value by remember { state }.collectAsState(
+            if (reader == null) initial else initial.copy(badge = reader.badge, lifetimeListenedMs = reader.listenedMs),
+        )
         return value
     }
 
@@ -78,7 +94,7 @@ data class ProfileViewState(
     val isMaxLevel: Boolean = false,
 )
 
-/** Books Read is every book in the Completed tab plus books earned by listening, so resets or deletions never lower it. */
+/** Books Read is the books in the Completed tabs, audiobooks and e-books, so the numbers always agree. */
 internal fun ReaderProfile.toViewState(
     stats: ListeningStats,
     finishedBookIds: Set<String> = emptySet(),
@@ -87,7 +103,7 @@ internal fun ReaderProfile.toViewState(
     return ProfileViewState(
         dailyListenedMs = stats.dailyListenedMs,
         name = name,
-        completedBooks = (stats.awardedBookIds + finishedBookIds).size,
+        completedBooks = finishedBookIds.size,
         level = progress.level,
         nextLevel = progress.nextMilestoneHours,
         barFraction = progress.milestoneFraction,

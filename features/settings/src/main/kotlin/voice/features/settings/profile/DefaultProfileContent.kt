@@ -44,13 +44,15 @@ internal fun DefaultProfileContent(
             .padding(top = 16.dp, bottom = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        voice.core.ui.BadgeImage(
+        voice.core.ui.badge.Badge3D(
             state.badge,
-            Modifier.size(112.dp).clickable(onClickLabel = "Choose display badge", onClick = chooseBadge),
+            Modifier.size(width = 148.dp, height = 156.dp),
             earned = state.badge.isEarned(state.lifetimeListenedMs),
+            tapLabel = "Choose display badge",
+            onTap = chooseBadge,
         )
         Text(
-            if (state.badge.isEarned(state.lifetimeListenedMs)) state.badge.title else "Your listening journey starts here",
+            if (state.badge.isEarned(state.lifetimeListenedMs)) state.badge.title else "Your reading journey starts here",
             Modifier.padding(top = 12.dp).clickable(onClick = chooseBadge),
             color = if (state.badge.isEarned(state.lifetimeListenedMs)) voice.core.ui.badgeColor(state.badge) else RavenTheme.colors.caption,
             style = MaterialTheme.typography.titleSmall,
@@ -86,7 +88,7 @@ internal fun DefaultProfileContent(
                 Modifier.weight(1f),
             )
             ProfileStatistic(
-                "Hours Listened",
+                "Hours Spent",
                 state.listenedHours.toString(),
                 UiR.drawable.ic_mage_clock_fill,
                 Color(0xFFF43CB6),
@@ -212,7 +214,7 @@ private fun ProfileChart(summary: PeriodSummary) {
                 )
             }
         }
-        if (summary.totalMs == 0L) Text("No listening recorded yet", Modifier.padding(top = 12.dp), fontSize = 12.sp, color = RavenTheme.colors.caption)
+        if (summary.totalMs == 0L) Text("Nothing recorded yet", Modifier.padding(top = 12.dp), fontSize = 12.sp, color = RavenTheme.colors.caption)
     }
 }
 

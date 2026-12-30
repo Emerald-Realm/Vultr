@@ -17,7 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
+import voice.core.ui.RavenSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -63,10 +63,10 @@ internal fun BookmarksBottomSheet(
   onDeleteBookmark: (Bookmark.Id) -> Unit,
   onBookmarkClick: (Bookmark.Id) -> Unit,
 ) {
-  ModalBottomSheet(
+  RavenSheet(
     onDismissRequest = onDismiss,
+    tall = true,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     containerColor = RavenTheme.colors.bgMain,
   ) {
     Column(
@@ -88,10 +88,21 @@ internal fun BookmarksBottomSheet(
       LazyColumn(
         modifier = Modifier
           .fillMaxWidth()
-          .weight(1f, fill = false)
+          .weight(1f)
           .padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
       ) {
+        if (groups.isEmpty()) {
+          item(key = "empty") {
+            Text(
+              text = "No bookmarks yet",
+              modifier = Modifier.fillMaxWidth().padding(top = 48.dp),
+              fontSize = 14.sp,
+              textAlign = TextAlign.Center,
+              color = RavenTheme.colors.caption,
+            )
+          }
+        }
         groups.forEach { group ->
           item(key = "header-${group.chapterName}") {
             Row(

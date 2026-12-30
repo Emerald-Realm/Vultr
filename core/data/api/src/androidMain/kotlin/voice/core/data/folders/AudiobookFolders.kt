@@ -15,6 +15,7 @@ public interface AudiobookFolders {
   public fun remove(
     uri: Uri,
     folderType: FolderType,
+    keepReadAccess: Boolean = false,
   )
 
   public suspend fun hasAnyFolders(): Boolean

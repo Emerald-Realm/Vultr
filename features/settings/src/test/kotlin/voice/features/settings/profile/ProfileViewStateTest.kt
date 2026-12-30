@@ -11,7 +11,6 @@ class ProfileViewStateTest {
     val state = ReaderProfile().toViewState(stats)
     assertEquals(150, state.level)
     assertEquals(150L, state.listenedHours)
-    assertEquals(99, state.completedBooks)
     assertEquals(151, ReaderProfile().toViewState(stats.copy(lifetimeListenedMs = 151 * LISTENING_HOUR_MS)).level)
   }
 
@@ -57,13 +56,9 @@ class ProfileViewStateTest {
     assertEquals(emptyList<ListeningAchievement>(), profile.copy(celebratedBadgeIds = ListeningAchievement.entries.map { it.name }.toSet()).unannouncedBadges(2000 * LISTENING_HOUR_MS))
   }
 
-  @Test fun `awarded books remain deduplicated independently of levels`() {
-    assertEquals(2, ReaderProfile().toViewState(ListeningStats(awardedBookIds = setOf("a", "b", "b"))).completedBooks)
-  }
-
-  @Test fun `books read counts completed books and listening awards once each`() {
+  @Test fun `books read is the completed books and not old listening awards`() {
     val stats = ListeningStats(awardedBookIds = setOf("a", "b"))
-    assertEquals(4, ReaderProfile().toViewState(stats, finishedBookIds = setOf("b", "c", "d")).completedBooks)
-    assertEquals(3, ReaderProfile().toViewState(ListeningStats(), finishedBookIds = setOf("x", "y", "z")).completedBooks)
+    assertEquals(3, ReaderProfile().toViewState(stats, finishedBookIds = setOf("b", "c", "d")).completedBooks)
+    assertEquals(0, ReaderProfile().toViewState(stats).completedBooks)
   }
 }
