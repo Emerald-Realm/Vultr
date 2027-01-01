@@ -5,7 +5,7 @@ permalink: /terms/
 
 # Terms of Use
 
-**Last updated: November 21, 2026**
+**Last updated 1 January 2027**
 
 Raven Audiobook Player ("Raven") is free, open-source software provided by Emerald Realm. By installing or using Raven you agree to these terms.
 
@@ -45,8 +45,8 @@ Use Raven lawfully. Do not use it to infringe copyright or other rights.
 
 ## Changes
 
-These terms may be updated from time to time; the "Last updated" date will reflect any change.
+These terms describe the archived open-source edition of Raven.
 
-## Contact
+## Archive
 
-Questions? Open an issue at <https://github.com/Emerald-Realm/Vultr/issues>.
+This edition is no longer maintained. The [source archive](https://github.com/Emerald-Realm/Vultr) is read-only.

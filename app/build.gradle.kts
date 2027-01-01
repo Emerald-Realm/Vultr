@@ -35,12 +35,6 @@ android {
     testInstrumentationRunner = "voice.app.VoiceJUnitRunner"
   }
 
-  sourceSets {
-    named("androidTest") {
-      assets.directories += layout.projectDirectory.dir("../Images").asFile.path
-    }
-  }
-
   fun createSigningConfig(name: String): ApkSigningConfig? {
     val rootPropertiesFile = layout.settingsDirectory.file("keystore.properties").asFile
       .takeIf { it.canRead() }

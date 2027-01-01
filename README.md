@@ -1,43 +1,22 @@
 # Raven
 
-**Raven** is a minimalist, offline, open-source audiobook player for Android — built for reliability and simplicity. No accounts, no ads, no tracking; just your own audiobooks, played beautifully.
+**Archived on 1 January 2027.** This is the final open-source edition. Maintenance has ended. There will be no further updates, security fixes, issue responses or pull request reviews in this repository.
 
-Open source audiobook player with the best experience.
+Raven plays local audiobooks and opens e-books on Android and macOS. This branch contains the final Android **1.19** (code 29) and macOS **1.10** (build 9) sources. The [main branch](https://github.com/Emerald-Realm/Vultr/tree/main) preserves the earlier Android 1.7 player and hosts the documentation.
 
-## Screenshots
+## Build your own copy
 
-<p>
-  <img src="UI%20shots/Playstore.png" width="180" alt="Raven library screen" />
-  <img src="UI%20shots/Playstore-1.png" width="180" alt="Raven book details screen" />
-  <img src="UI%20shots/Playstore-2.png" width="180" alt="Raven now playing screen" />
-  <img src="UI%20shots/Playstore-3.png" width="180" alt="Raven history screen" />
-  <img src="UI%20shots/Playstore-4.png" width="180" alt="Raven settings screen" />
-  <img src="UI%20shots/Playstore-5.png" width="180" alt="Raven onboarding screen" />
-  <img src="UI%20shots/Playstore-6.png" width="180" alt="Raven audiobook controls" />
-</p>
+Start with [the build guide](docs/development.md) for prerequisites and the optional voice and caption engines. No release signing files or API keys are required for a debug build.
+
+- **Android** · Install JDK 25 and Android SDK 36, then run `./gradlew --no-scan :app:assemblePlayDebug`. The APK appears in `app/build/outputs/apk/play/debug/`.
+- **macOS** · On Apple silicon with Xcode, JDK 25 and Rust installed, run `RAVEN_BUILD_ONLY=1 ./apple/scripts/run-mac.sh`. The result is `apple/build/Raven.app`. See the [Apple guide](apple/README.md) for platform details.
+
+If you cloned the repository before the archive date, start from a fresh clone. The history was cleaned before archiving. Merging an older clone can restore removed files.
 
 ## Documentation
 
-- [Privacy Policy](docs/privacy-policy.md)
-- [Terms of Use](docs/terms.md)
-- [Open Source Licenses](docs/licenses.md)
-- [FAQ](docs/faq.md)
-- [Architecture](docs/architecture.md) · [Development](docs/development.md)
+[FAQ](docs/faq.md) · [Privacy](docs/privacy-policy.md) · [Terms](docs/terms.md) · [Architecture](docs/architecture.md) · [Third-party licenses](docs/licenses.md)
 
-Site (GitHub Pages): https://emerald-realm.github.io/Vultr/
+## License
 
-## Building
-
-```
-./gradlew :app:assemblePlayDebug      # debug APK
-./gradlew :app:bundlePlayRelease      # release AAB (requires signing config)
-./gradlew voiceUnitTest               # run unit tests
-```
-
-See [docs/development.md](docs/development.md) for environment setup.
-
-## License & attribution
-
-Raven is licensed under the [GNU GPLv3](LICENSE.md). By contributing, you agree to license your code under the same terms.
-
-Raven is an independent fork of the open-source [Voice](https://github.com/PaulWoitaschek/Voice) audiobook player (© Paul Woitaschek and contributors, GPLv3). It is not affiliated with or endorsed by the Voice project. See [ATTRIBUTION.md](ATTRIBUTION.md).
+The archived code remains available under the [GNU GPLv3](LICENSE.md). Raven is an independent fork of [Voice](https://github.com/PaulWoitaschek/Voice), © Paul Woitaschek and contributors. See [Attribution](ATTRIBUTION.md).

@@ -1,6 +1,6 @@
 ## Project Overview
 
-Voice is a minimal, user‑focused audiobook player for Android, built for reliability and minimalism.
+Raven is an audiobook player and e-book reader. The KMP branch includes Android and Apple sources. The main branch preserves the earlier Android player.
 
 ## Architecture
 
@@ -11,7 +11,7 @@ The project architecture and gradle module structure is defined in [the Architec
 - Assemble the app: `./gradlew :app:assemblePlayDebug`
 - Run all tests `./gradlew voiceUnitTest`
 - Run tests of a module: `./gradlew :<moduleName>:testDebugUnitTest`
-- Create and register a new gradle module: `./scripts/new_module.kts :features:<name>`
+- Create and register a new gradle module: `./scripts/new_module.main.kts :features:<name>`
 
 ## Testing Conventions
 

@@ -1,8 +1,6 @@
 name: Android
 
 on:
-  push:
-    branches: [KMP, android-apk-handoff]
   pull_request:
   workflow_dispatch:
 
@@ -27,8 +25,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Unit tests
-        # CoverApiTest depends on a live DuckDuckGo lookup and is flaky outside a network-enabled device run.
-        run: ./gradlew voiceUnitTest -x :features:cover:testDebugUnitTest --console=plain
+        run: ./gradlew voiceUnitTest --console=plain
 
       - name: Assemble Play debug APK
         run: ./gradlew :app:assemblePlayDebug --console=plain
@@ -37,6 +34,7 @@ jobs:
         run: ./gradlew :app:assembleGithubDebug --console=plain
 
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: raven-debug-apks
           path: |

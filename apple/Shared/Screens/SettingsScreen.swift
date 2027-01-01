@@ -59,7 +59,7 @@ struct SettingsScreen: View {
                 }
 
                 section("Help", icon: .records) {
-                    LinkRow(label: "Report a problem", symbol: "arrow.up.right") { openURL(RavenLinks.reportIssue) }
+                    LinkRow(label: "FAQ", symbol: "arrow.up.right") { openURL(RavenLinks.faq) }
                     RowDivider()
                     LinkRow(label: "Visit Website", symbol: "arrow.up.right") { openURL(RavenLinks.website) }
                 }

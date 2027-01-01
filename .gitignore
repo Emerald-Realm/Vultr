@@ -92,3 +92,13 @@ apple/**/*.m4a
 apple/**/*.pdf
 apple/**/[Ss]creenshot*
 apple/**/[Ss]creen [Rr]ecording*
+
+# Local captures and release tooling
+play_service_account.json
+*.dmg
+*.xcarchive/
+*.mobileprovision
+[Ss]creenshot*.png
+[Ss]creenshot*.jpg
+[Ss]creen [Rr]ecording*.mov
+[Ss]creen [Rr]ecording*.mp4

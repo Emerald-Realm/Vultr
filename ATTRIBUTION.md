@@ -11,7 +11,7 @@ Raven retains the original GPLv3 license (see [LICENSE.md](LICENSE.md)) and is d
 ## Your GPLv3 obligations when distributing Raven
 
 - Keep the GPLv3 license and the original copyright notices intact.
-- Make the complete corresponding source code of any distributed binary available (the public repository at https://github.com/Emerald-Realm/Vultr serves this purpose for released versions).
+- Make the complete corresponding source code of any distributed binary available (the public archive at https://github.com/Emerald-Realm/Vultr covers historical versions only).
 - License any modifications you distribute under GPLv3 as well.
 
 ## Third-party libraries

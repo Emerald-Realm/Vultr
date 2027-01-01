@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated: December 31, 2026**
+**Last updated 1 January 2027**
 
 This Privacy Policy describes how the **Raven Audiobook Player** app ("Raven", "the app") handles your information. Raven is free, open-source software published by **Emerald Realm** ("we", "us").
 
@@ -70,10 +70,6 @@ We do not sell, rent, or share any data, because we do not collect any. The only
 
 Raven is suitable for all ages and does not knowingly collect any information from anyone, including children.
 
-## Changes to this policy
+## Archive
 
-If this policy changes, we will update this page and the "Last updated" date above. Because the app collects no data, any changes will be minor and informational.
-
-## Contact
-
-Questions about privacy? Open an issue at <https://github.com/Emerald-Realm/Vultr/issues>.
+This edition is no longer maintained. The [source archive](https://github.com/Emerald-Realm/Vultr) is read-only.

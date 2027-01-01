@@ -1,130 +1,44 @@
-# Development
+# Build Raven
 
-## Project Setup
+The final public version is on `KMP`. The `main` branch preserves the older Android 1.7 source and hosts the public documentation. Both branches support local debug builds without a release keystore, a cloud account or a Google Books key.
 
-To run the project, open it in the latest Version of Android Studio and build the project as usual.
+## Android
 
-By default, there is not enough memory configured for gradle. You can fix this by running.
-
-```sh
-scripts/gradle_bootstrap.sh
-```
-
-This will configure your global `~/.gradle/gradle.properties` to use more memory, depending on your machine.
-
-Example of the generated properties, check the `gradle_bootstrap.sh` script for exact details.
-
-```properties
-# Begin: Gradle JVM bootstrap-generated properties
-org.gradle.jvmargs=-Dfile.encoding=UTF-8 -XX:+ExitOnOutOfMemoryError -Xms4g -Xmx16g
-kotlin.daemon.jvm.options=-Dfile.encoding=UTF-8 -XX:+ExitOnOutOfMemoryError -Xms4g -Xmx16g
-# End: Gradle JVM bootstrap-generated properties
-```
-
-## Tests
-
-### Unit tests
-
-To run the unit tests, run the following command:
+Use JDK 25, Android SDK Platform 36, Build Tools 36.0.0 and the Gradle wrapper. Set `JAVA_HOME` and `ANDROID_HOME` to your installations. Run these commands from the repository root. The first build needs network access for dependencies.
 
 ```sh
-./gradlew voiceUnitTest
+./gradlew --no-scan :app:assemblePlayDebug
+./gradlew --no-scan voiceUnitTest
 ```
 
-### Instrumentation tests
+Install the APK from `app/build/outputs/apk/play/debug/`. Android creates a local debug key automatically. The current debug variant targets ARM64. The GitHub flavor uses `:app:assembleGithubDebug`.
 
-To run the instrumentation tests, run the following command:
+## Offline speech on KMP
+
+For audiobook generation and captions, build the native engines **before** assembling the APK. Install Rust through rustup and Android NDK 27.1.12297006. If you installed the NDK elsewhere, set `ANDROID_NDK_HOME`. The scripts fetch specific upstream revisions and install cargo-ndk if needed.
 
 ```sh
-./gradlew voiceDeviceGithubDebugAndroidTest
+./scripts/build_phonon.sh
+./scripts/build_tinyasr.sh
+./gradlew --no-scan :app:assemblePlayDebug
 ```
 
-## Developer Menu
+The scripts put the libraries in the ignored `features/ebook/src/main/jniLibs/` directory. Phonon builds for ARM64 and x86-64. For older ARM64 CPUs without dot product or FP16 instructions, set `ARM64_FEATURES=` when running its script. TinyASR targets ARM64. The app downloads the selected models separately from Settings. Without the native libraries the reader and audio player still build, but the corresponding speech features cannot run.
 
-The developer menu is hidden by default.
+The book editor can query Open Library without a key. To use your own Google Books quota, set `googleBooksApiKey` in the ignored `local.properties` file. Restrict the key to the Books API and your app signature. A compiled APK can reveal this value.
 
-To unlock it:
+## macOS on KMP
 
-1. Open `Settings`.
-2. Tap the app version entry 13 times.
-3. Open the newly visible developer menu from `Settings`.
-
-## Android APK builds
-
-Debug APKs are installable without signing configuration:
+Use an Apple silicon Mac with Xcode selected as the developer directory, JDK 25 and Rust with Cargo. From the repository root, run the following commands to build the shared Kotlin framework, package the app without launching it and run the Swift tests.
 
 ```sh
-./gradlew :app:assemblePlayDebug
-./gradlew :app:assembleGithubDebug
+cd apple
+RAVEN_BUILD_ONLY=1 ./scripts/run-mac.sh
+swift test
 ```
 
-The APKs are written to `app/build/outputs/apk/<flavor>/debug/`. The `Android` GitHub Actions workflow runs the
-unit tests, builds both debug flavors and uploads the APKs as artifacts.
+The result is `apple/build/Raven.app`. See the [Apple guide](https://github.com/Emerald-Realm/Vultr/blob/KMP/apple/README.md) for Xcode, iOS and the optional voice helper.
 
-Release builds need an ignored `keystore.properties` at the repository root (or
-`signing/<flavor>/signing.properties`). It must provide `storeFile`, `storePassword`, `keyAlias` and `keyPassword`.
-Without it, release packaging fails with an explanatory error before any artifact is produced. Never commit keystores or
-passwords.
+## Local files
 
-## Ktlint
-
-Voice uses **Ktlint** to enforce consistent code formatting.
-
-- Check for formatting issues:
-
-```sh
-./gradlew lintKotlin
-```
-
-- Auto-fix formatting:
-
-```sh
-./gradlew formatKotlin
-```
-
-- To make commits fail on formatting errors, set up a pre-commit hook:
-
-```sh
-echo "./gradlew lintKotlin" > .git/hooks/pre-commit
-chmod +x .git/hooks/pre-commit
-```
-
-## Releasing
-
-Release publishing is intentionally separate from Android development handoffs. Do not upload or promote to Play
-without an explicit release request.
-
-With the existing Raven upload credentials, build a signed release after choosing the next version:
-
-```sh
-./gradlew :app:assemblePlayRelease :app:bundlePlayRelease \
-  -Pvoice.versionName=<next-version> \
-  -Pvoice.versionCode=<greater-than-highest-uploaded-code>
-```
-
-Verify the APK signature and AAB structure before uploading to the Play Console. Promotion to production is manual.
-An APK or AAB built without the upload key is not release-ready.
-
-## Versioning
-
-Version defaults live in `app/build.gradle.kts`. For a Play upload, pass a `voice.versionCode` greater than the highest
-code already uploaded; do not rely on the repository default. `voice.versionName` is the user-visible version.
-
-## Listening and rating behavior
-
-Listening time is recorded from monotonic active playback only. Paused, buffering, seeking and idle time are excluded,
-background playback counts, and playback speed never multiplies the measured time. Sessions are attributed to local
-calendar dates and checkpointed so a process restart does not double count.
-
-A book earns a level completion only after at least 95% of its known duration has genuinely been played. Seeking to the
-end earns nothing, replaying does not duplicate coverage, and awarded books stay awarded. Levels use five books per level
-and the same calculation in Settings and Profile.
-
-Play builds show at most one rating reminder per calendar month, only on local dates 8–14, after one hour of genuine
-listening in that window, and only in the foreground while playback is paused or stopped. "I've already rated" suppresses
-future reminders permanently. "Rate Raven" opens the published listing and has a browser fallback. See
-[release notes](release-notes-next.md).
-
-## Pages Deployment
-
-The public product site is <https://emerald-realm.github.io/Vultr/>. It is maintained outside this repository.
+Keep books, captures, credentials, downloaded models and release packages out of Git. Use synthetic data for tests. Run `python3 scripts/check-public-files.py` against the Git index before sharing a build or source tree. To enable the staged check, run `git config core.hooksPath .githooks`.

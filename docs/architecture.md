@@ -2,7 +2,7 @@
 
 ## Overview
 
-Voice is built on a **modular, layered architecture**. The design separates infrastructure, shared domain logic, and user-facing features.
+Raven is built on a **modular, layered architecture**. The design separates infrastructure, shared domain logic, and user-facing features.
 This modularization improves build times, testability, and maintainability, while keeping feature ownership clear.
 
 At a high level:
@@ -16,7 +16,9 @@ At a high level:
 
 ### Infrastructure
 
-* `:app` – Main application entry point, dependency injection setup
+* `:app` – Android application entry point and dependency injection
+* `:shared` – Kotlin framework that exposes shared reading logic to Swift
+* `apple/` – SwiftUI app and native voice helper
 * `:navigation` – Navigation framework abstractions and route definitions
 * `:plugins` – Gradle build plugins for consistency and convention
 * `:scripts` – Build and utility scripts
@@ -48,9 +50,9 @@ Core modules provide the underlying services and abstractions:
 
 * **Cross-Cutting Concerns**
 
-  * Logging: `:core:logging:core`, `:core:logging:crashlytics`, `:core:logging:debug`
+  * Logging: `:core:logging:api`, `:core:logging:debug`
   * Feature Flags: `:core:featureflag` – Feature flag abstractions backed by remote config
-  * Remote Config: `:core:remoteconfig:core`, `:core:remoteconfig:firebase`, `:core:remoteconfig:noop`
+  * Remote Config: `:core:remoteconfig:api`, `:core:remoteconfig:noop`
 
 ### Features
 
@@ -64,25 +66,25 @@ data and services:
 * `:features:folderPicker` – Folder selection flow
 * `:features:cover` – Cover art management
 * `:features:onboarding` – First-time user flow
-* `:features:bookmark` – Bookmark management
+* `:features:ebook` – Reading, audiobook generation and live captions
 * `:features:widget` – Homescreen widget support
 * `:features:review:play` & `:features:review:noop` – App review prompts
 
 ## Dependency Flow
 
-* Features depend **only on `:core` and infrastructure abstractions**.
+* Features share core services and navigation. The library, settings and playback screens also integrate the e-book module.
 * `:core` modules depend on each other as needed, but never on features.
 * Infrastructure modules (`:app`, `:navigation`) wire everything together at runtime.
 
 This ensures **unidirectional dependency flow**:
 
 ```
-Infrastructure → Core → Features
+App → Features → Core
 ```
 
 ## Diagram
 
-````mermaid
+```mermaid
 flowchart LR
     subgraph Infrastructure
         app(":app")
@@ -101,7 +103,7 @@ flowchart LR
     app --> features
     features --> core
     features --> navigation
-````
+```
 
 ## Tech Decisions
 

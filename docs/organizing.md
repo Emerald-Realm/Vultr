@@ -1,6 +1,6 @@
 # Organizing Audiobooks
 
-Voice offers three simple ways to organize your audiobooks based on how you store them on your device. Pick the option that matches your
+Raven offers three simple ways to organize your audiobooks based on how you store them on your device. Pick the option that matches your
 setup best:
 
 ## 1. **Audiobooks in Separate Folders** (recommended)

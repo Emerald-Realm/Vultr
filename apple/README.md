@@ -11,7 +11,7 @@ This folder holds one SwiftUI app for macOS, iPadOS, and iOS. macOS is the first
 | `Shared/Core/SharedCore.swift` | The only Swift file that calls the shared Kotlin code. |
 | `Resources/` | Host Grotesk, the badge art, and the app icon. All come from the Android app. |
 | `project.yml` | The XcodeGen description of the multiplatform Xcode project. |
-| `Package.swift` | A Swift package that builds the macOS app without Xcode. |
+| `Package.swift` | A Swift package for building the macOS app or a limited preview. |
 | `scripts/run-mac.sh` | Builds the macOS app with the Command Line Tools and opens it. |
 
 ## Navigation
@@ -97,9 +97,8 @@ With only Command Line Tools and no framework, SwiftPM builds a limited preview.
 
 The icon comes from `app/src/main/res/drawable-nodpi/raven_logo.png`. `Resources/Raven.icns` is the macOS icon for the preview build. `Resources/Assets.xcassets` holds the same icon for Xcode, plus a full-square version for iPhone and iPad. The source logo is 646 pixels wide, so the 1024-pixel icons are scaled up. If you have a larger logo file, regenerate the icons from it.
 
-## Not done yet
+## Platform limits
 
 - The iOS reader, audiobook creation screens and expanded player.
 - A shared library database on Apple platforms. Room setup is still in `core:data:impl`, which is Android only.
-- A choice of SKIE or KMP-NativeCoroutines for Kotlin `Flow` in Swift. After the first `Flow` crosses into Swift, add one.
-- Intel Macs. If they need support, add the `macosX64` target.
+- Intel Macs. The shared framework targets Apple silicon.

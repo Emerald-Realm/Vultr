@@ -36,11 +36,18 @@ def forbidden(name):
     return (
         any(part in {"private", "signing", "REMOVE", "artifacts", ".gradle", ".idea", "build", "Knight"} for part in parts)
         or path.suffix.lower() == ".epub"
-        or (path.suffix.lower() == ".m4b" and "androidHostTest" not in parts)
-        or ("apple" in parts and (
-            path.suffix.lower() in {".m4a", ".pdf"} or path.name.lower().startswith(("screenshot", "screen recording"))
-        ))
-        or path.name in {".DS_Store", "local.properties", "keystore.properties", "google-services.json"}
+        or (path.suffix.lower() == ".m4b" and name not in {
+            "core/scanner/src/test/resources/chapter_track_id.m4b",
+            "core/scanner/src/androidHostTest/resources/chapter_track_id.m4b",
+            "core/scanner/src/androidHostTest/resources/chapter_track_only.m4b",
+            "core/scanner/src/androidHostTest/resources/chapters_300.m4b",
+        })
+        or ("apple" in parts and path.suffix.lower() in {".m4a", ".pdf"})
+        or (
+            path.name.lower().startswith(("screenshot", "screen recording"))
+            and path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".mov", ".mp4", ".heic", ".gif"}
+        )
+        or path.name in {"play_service_account.json", "symbols.zip", ".DS_Store", "local.properties", "keystore.properties", "google-services.json"}
         or (path.name.startswith(".env") and path.name not in {".env.example", ".env.sample"})
         or path.suffix.lower() in {".jks", ".keystore", ".pem", ".p12", ".pfx", ".key", ".apk", ".aab", ".apks", ".hprof", ".log"}
         or "SIGNING_BACKUP" in path.name.upper()

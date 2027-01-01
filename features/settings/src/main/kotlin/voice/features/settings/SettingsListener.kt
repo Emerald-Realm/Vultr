@@ -50,12 +50,6 @@ interface SettingsListener {
 
     fun dismissDialog()
 
-    fun getSupport()
-
-    fun suggestIdea()
-
-    fun openBugReport()
-
     fun openTranslations()
 
     fun openFaq()
@@ -125,12 +119,6 @@ interface SettingsListener {
                 override fun onAutoRewindRowClick() {}
 
                 override fun dismissDialog() {}
-
-                override fun getSupport() {}
-
-                override fun suggestIdea() {}
-
-                override fun openBugReport() {}
 
                 override fun openTranslations() {}
 

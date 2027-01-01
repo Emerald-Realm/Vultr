@@ -206,7 +206,7 @@ enum ImportFormat: String, CaseIterable {
 enum RavenLinks {
     private static let docs = "https://github.com/Emerald-Realm/Vultr/blob/main/docs"
     static let website = URL(string: "https://emerald-realm.github.io/Vultr/")!
-    static let reportIssue = URL(string: "https://github.com/Emerald-Realm/Vultr/issues/new")!
+    static let faq = URL(string: "\(docs)/faq.md")!
     static let terms = URL(string: "\(docs)/terms.md")!
     static let privacy = URL(string: "\(docs)/privacy-policy.md")!
     static let licenses = URL(string: "\(docs)/licenses.md")!
