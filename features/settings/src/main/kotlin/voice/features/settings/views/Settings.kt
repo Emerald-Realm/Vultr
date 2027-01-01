@@ -148,9 +148,9 @@ private fun Settings(
       SettingsSectionHeader(stringResource(StringsR.string.settings_section_help))
       SettingsSectionContent {
         SettingsRow(
-          label = stringResource(StringsR.string.pref_report_issue),
+          label = stringResource(StringsR.string.pref_faq),
           trailing = SettingsRowTrailing.ExternalLink,
-          onClick = { listener.openBugReport() },
+          onClick = { listener.openFaq() },
         )
         SettingsRow(
           label = stringResource(StringsR.string.settings_visit_website),

@@ -67,3 +67,15 @@ google-services.json
 *.hprof
 
 *.log
+
+# Local captures and release tooling
+play_service_account.json
+*.dmg
+*.xcarchive/
+*.mobileprovision
+[Ss]creenshot*.png
+[Ss]creenshot*.jpg
+[Ss]creen [Rr]ecording*.mov
+[Ss]creen [Rr]ecording*.mp4
+*.epub
+*.m4b

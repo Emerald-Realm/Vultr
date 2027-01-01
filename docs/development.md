@@ -1,116 +1,44 @@
-# Development
+# Build Raven
 
-## Project Setup
+The final public version is on `KMP`. The `main` branch preserves the older Android 1.7 source and hosts the public documentation. Both branches support local debug builds without a release keystore, a cloud account or a Google Books key.
 
-To run the project, open it in the latest Version of Android Studio and build the project as usual.
+## Android
 
-By default, there is not enough memory configured for gradle. You can fix this by running.
-
-```sh
-scripts/gradle_bootstrap.sh
-```
-
-This will configure your global `~/.gradle/gradle.properties` to use more memory, depending on your machine.
-
-Example of the generated properties, check the `gradle_bootstrap.sh` script for exact details.
-
-```properties
-# Begin: Gradle JVM bootstrap-generated properties
-org.gradle.jvmargs=-Dfile.encoding=UTF-8 -XX:+ExitOnOutOfMemoryError -Xms4g -Xmx16g
-kotlin.daemon.jvm.options=-Dfile.encoding=UTF-8 -XX:+ExitOnOutOfMemoryError -Xms4g -Xmx16g
-# End: Gradle JVM bootstrap-generated properties
-```
-
-## Tests
-
-### Unit tests
-
-To run the unit tests, run the following command:
+Use JDK 25, Android SDK Platform 36, Build Tools 36.0.0 and the Gradle wrapper. Set `JAVA_HOME` and `ANDROID_HOME` to your installations. Run these commands from the repository root. The first build needs network access for dependencies.
 
 ```sh
-./gradlew voiceUnitTest
+./gradlew --no-scan :app:assemblePlayDebug
+./gradlew --no-scan voiceUnitTest
 ```
 
-### Instrumentation tests
+Install the APK from `app/build/outputs/apk/play/debug/`. Android creates a local debug key automatically. The current debug variant targets ARM64. The GitHub flavor uses `:app:assembleGithubDebug`.
 
-To run the instrumentation tests, run the following command:
+## Offline speech on KMP
+
+For audiobook generation and captions, build the native engines **before** assembling the APK. Install Rust through rustup and Android NDK 27.1.12297006. If you installed the NDK elsewhere, set `ANDROID_NDK_HOME`. The scripts fetch specific upstream revisions and install cargo-ndk if needed.
 
 ```sh
-./gradlew voiceDeviceGithubDebugAndroidTest
+./scripts/build_phonon.sh
+./scripts/build_tinyasr.sh
+./gradlew --no-scan :app:assemblePlayDebug
 ```
 
-## Developer Menu
+The scripts put the libraries in the ignored `features/ebook/src/main/jniLibs/` directory. Phonon builds for ARM64 and x86-64. For older ARM64 CPUs without dot product or FP16 instructions, set `ARM64_FEATURES=` when running its script. TinyASR targets ARM64. The app downloads the selected models separately from Settings. Without the native libraries the reader and audio player still build, but the corresponding speech features cannot run.
 
-The developer menu is hidden by default.
+The book editor can query Open Library without a key. To use your own Google Books quota, set `googleBooksApiKey` in the ignored `local.properties` file. Restrict the key to the Books API and your app signature. A compiled APK can reveal this value.
 
-To unlock it:
+## macOS on KMP
 
-1. Open `Settings`.
-2. Tap the app version entry 13 times.
-3. Open the newly visible developer menu from `Settings`.
-
-## Ktlint
-
-Voice uses **Ktlint** to enforce consistent code formatting.
-
-- Check for formatting issues:
+Use an Apple silicon Mac with Xcode selected as the developer directory, JDK 25 and Rust with Cargo. From the repository root, run the following commands to build the shared Kotlin framework, package the app without launching it and run the Swift tests.
 
 ```sh
-./gradlew lintKotlin
+cd apple
+RAVEN_BUILD_ONLY=1 ./scripts/run-mac.sh
+swift test
 ```
 
-- Auto-fix formatting:
+The result is `apple/build/Raven.app`. See the [Apple guide](https://github.com/Emerald-Realm/Vultr/blob/KMP/apple/README.md) for Xcode, iOS and the optional voice helper.
 
-```sh
-./gradlew formatKotlin
-```
+## Local files
 
-- To make commits fail on formatting errors, set up a pre-commit hook:
-
-```sh
-echo "./gradlew lintKotlin" > .git/hooks/pre-commit
-chmod +x .git/hooks/pre-commit
-```
-
-## Releasing
-
-To release a new version, trigger the [Release Workflow](https://github.com/PaulWoitaschek/Voice/actions/workflows/trigger_release.yml)
-
-This pushes a tag and publishes the release to the Play Store’s internal track. From there, promotion to production must be done
-manually.
-
-F-Droid builds are handled by their team and usually appear a few days after a stable (non-RC) release.
-
-## Versioning
-
-Voice uses [calendar versioning (CalVer)](https://calver.org/).
-
-- Version name format: `YY.M.RELEASE`
-  - `YY`: release year, last 2 digits (2025 → 25)
-  - `M`: release month (1–12)
-  - `RELEASE`: counter for releases within the same month (starting at 1)
-- Tag format (used by CI): `YY.M.RELEASE-CODE`
-  - `CODE` is the numeric Android versionCode derived from the version name using the formula below.
-
-Examples:
-
-- First release in September 2025 → version name `25.9.1`
-- Tag includes version code → `25.9.1-5309001`
-
-### Version code
-
-The Android `versionCode` is calculated from the version name with:
-
-`CODE = (YY + 28)(MM as 2 digits)(RELEASE as 3 digits)`
-
-Example: `25.9.1` → `(25+28)=53`, `MM=09`, `RELEASE=001` → `5309001`.
-
-This code is embedded in the git tag by `release.main.kts` and used by CI and Fastlane.
-
-## Pages Deployment
-
-The project website uses MkDocs for repository-hosted documentation and the public product site lives at <https://emerald-realm.github.io/Vultr/>.
-To deploy a new website, use dispatch a workflow
-manually.
-
-[👉 Dispatch Workflow](https://github.com/VoiceAudiobook/Voice/actions/workflows/deploy_pages.yml)
+Keep books, captures, credentials, downloaded models and release packages out of Git. Use synthetic data for tests. Run `python3 scripts/check-public-files.py` against the Git index before sharing a build or source tree. To enable the staged check, run `git config core.hooksPath .githooks`.

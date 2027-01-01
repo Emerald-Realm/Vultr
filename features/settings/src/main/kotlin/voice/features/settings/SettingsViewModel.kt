@@ -1,12 +1,10 @@
 package voice.features.settings
 
-import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.core.net.toUri
 import androidx.datastore.core.DataStore
 import dev.zacsweers.metro.Inject
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -182,23 +180,6 @@ class SettingsViewModel(
 
   override fun dismissDialog() {
     dialog.value = null
-  }
-
-  override fun getSupport() {
-    navigator.goTo(Destination.Website("https://github.com/Emerald-Realm/Vultr/discussions"))
-  }
-
-  override fun suggestIdea() {
-    navigator.goTo(Destination.Website("https://github.com/Emerald-Realm/Vultr/discussions"))
-  }
-
-  override fun openBugReport() {
-    val url = "https://github.com/Emerald-Realm/Vultr/issues/new".toUri()
-      .buildUpon()
-      .appendQueryParameter("version", appInfoProvider.versionName)
-      .appendQueryParameter("androidversion", Build.VERSION.SDK_INT.toString())
-      .toString()
-    navigator.goTo(Destination.Website(url))
   }
 
   override fun openTranslations() {

@@ -20,9 +20,6 @@ interface SettingsListener {
   fun autoRewindAmountChang(seconds: Int)
   fun onAutoRewindRowClick()
   fun dismissDialog()
-  fun getSupport()
-  fun suggestIdea()
-  fun openBugReport()
   fun openTranslations()
   fun openFaq()
   fun setAutoSleepTimer(checked: Boolean)
@@ -52,9 +49,6 @@ interface SettingsListener {
       override fun autoRewindAmountChang(seconds: Int) {}
       override fun onAutoRewindRowClick() {}
       override fun dismissDialog() {}
-      override fun getSupport() {}
-      override fun suggestIdea() {}
-      override fun openBugReport() {}
       override fun openTranslations() {}
       override fun openFaq() {}
       override fun setAutoSleepTimer(checked: Boolean) {}

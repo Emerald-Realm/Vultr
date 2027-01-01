@@ -2,7 +2,7 @@
 
 ## Overview
 
-Voice is built on a **modular, layered architecture**. The design separates infrastructure, shared domain logic, and user-facing features.
+Raven is built on a **modular, layered architecture**. The design separates infrastructure, shared domain logic, and user-facing features.
 This modularization improves build times, testability, and maintainability, while keeping feature ownership clear.
 
 At a high level:
@@ -48,9 +48,9 @@ Core modules provide the underlying services and abstractions:
 
 * **Cross-Cutting Concerns**
 
-  * Logging: `:core:logging:core`, `:core:logging:crashlytics`, `:core:logging:debug`
+  * Logging: `:core:logging:api`, `:core:logging:crashlytics`, `:core:logging:debug`
   * Feature Flags: `:core:featureflag` – Feature flag abstractions backed by remote config
-  * Remote Config: `:core:remoteconfig:core`, `:core:remoteconfig:firebase`, `:core:remoteconfig:noop`
+  * Remote Config: `:core:remoteconfig:api`, `:core:remoteconfig:firebase`, `:core:remoteconfig:noop`
 
 ### Features
 
@@ -64,7 +64,6 @@ data and services:
 * `:features:folderPicker` – Folder selection flow
 * `:features:cover` – Cover art management
 * `:features:onboarding` – First-time user flow
-* `:features:bookmark` – Bookmark management
 * `:features:widget` – Homescreen widget support
 * `:features:review:play` & `:features:review:noop` – App review prompts
 
@@ -77,12 +76,12 @@ data and services:
 This ensures **unidirectional dependency flow**:
 
 ```
-Infrastructure → Core → Features
+App → Features → Core
 ```
 
 ## Diagram
 
-````mermaid
+```mermaid
 flowchart LR
     subgraph Infrastructure
         app(":app")
@@ -101,7 +100,7 @@ flowchart LR
     app --> features
     features --> core
     features --> navigation
-````
+```
 
 ## Tech Decisions
 

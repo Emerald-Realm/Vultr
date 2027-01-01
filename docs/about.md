@@ -16,4 +16,4 @@ Key characteristics:
 
 Raven is an independent fork of the open-source [Voice](https://github.com/PaulWoitaschek/Voice) project and is not affiliated with or endorsed by it.
 
-Source, issues and contributions: <https://github.com/Emerald-Realm/Vultr>.
+[The source archive](https://github.com/Emerald-Realm/Vultr) is read-only. Maintenance ended on 1 January 2027.

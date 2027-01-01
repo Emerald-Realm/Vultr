@@ -18,14 +18,13 @@ class PopulateTestFiles : CliktCommand() {
   private val testFilesRoot = File("build/testfiles/")
   private val tempBooksRoot = File(testFilesRoot, "_generated_books")
   private val baseAudio = File("core/scanner/src/test/resources/auphonic_chapters_demo.mp3")
-  private val coversRoot = File("Images/covers")
+  private val coverFile = File("app/src/main/res/drawable-nodpi/raven_logo.png")
 
   private val folderBooks = listOf(
     BookSpec(
       id = "dream_in_a_boat",
       title = "Dream in a Boat",
       author = "Amelia Winters",
-      coverDir = "Dream in a boat",
       chapters = listOf(
         ChapterSpec("Gliding into Dawn", loopCount = 4),
         ChapterSpec("Harbor Whispers", loopCount = 5),
@@ -36,7 +35,6 @@ class PopulateTestFiles : CliktCommand() {
       id = "el_guitarrero",
       title = "El Guitarrero",
       author = "Lucia Marquez",
-      coverDir = "El Guitarrero",
       chapters = listOf(
         ChapterSpec("Strings Awake", loopCount = 4),
         ChapterSpec("Courtyard Echoes", loopCount = 5),
@@ -47,7 +45,6 @@ class PopulateTestFiles : CliktCommand() {
       id = "fabulous_geysha",
       title = "The Fabulous Geysha",
       author = "Lucia Marquez",
-      coverDir = "The fabulous Geysha",
       chapters = listOf(
         ChapterSpec("Lantern Lights", loopCount = 4),
         ChapterSpec("Winding Garden", loopCount = 4),
@@ -58,7 +55,6 @@ class PopulateTestFiles : CliktCommand() {
       id = "boy_and_the_cave",
       title = "The Boy and the Cave",
       author = "June Porter",
-      coverDir = "The boy and the cave",
       chapters = listOf(
         ChapterSpec("Footsteps Below", loopCount = 3),
         ChapterSpec("Hidden Paintings", loopCount = 4),
@@ -72,7 +68,6 @@ class PopulateTestFiles : CliktCommand() {
       id = "treeman_single",
       title = "Treeman",
       author = "Amelia Winters",
-      coverDir = "Treeman",
       chapters = listOf(
         ChapterSpec("Treeman", loopCount = 8),
       ),
@@ -81,7 +76,6 @@ class PopulateTestFiles : CliktCommand() {
       id = "snakey_single",
       title = "Snakey",
       author = "Harlan Pike",
-      coverDir = "Snakey",
       chapters = listOf(
         ChapterSpec("Snakey", loopCount = 7),
       ),
@@ -114,12 +108,7 @@ class PopulateTestFiles : CliktCommand() {
 
   private fun validateEnvironment() {
     require(baseAudio.exists()) { "Base audio not found: ${baseAudio.absolutePath}" }
-    require(coversRoot.exists()) { "Covers folder not found: ${coversRoot.absolutePath}" }
-    (folderBooks + singleBooks).forEach { book ->
-      require(book.coverFile().exists()) {
-        "Missing cover image for ${book.title} in ${book.coverFile().parentFile?.absolutePath}"
-      }
-    }
+    require(coverFile.exists()) { "Missing app logo" }
   }
 
   private fun prepareFolders() {
@@ -162,7 +151,6 @@ class PopulateTestFiles : CliktCommand() {
     trackNumber: Int,
     outputFile: File,
   ) {
-    val coverFile = book.coverFile()
     val metadata = listOf(
       "-metadata", "title=${chapter.title}",
       "-metadata", "album=${book.title}",
@@ -313,11 +301,9 @@ class PopulateTestFiles : CliktCommand() {
     val id: String,
     val title: String,
     val author: String,
-    val coverDir: String,
     val chapters: List<ChapterSpec>,
   ) {
     fun directoryName(): String = title
-    fun coverFile(): File = File("Images/covers/$coverDir/cover.jpg")
   }
 
   private data class ChapterSpec(

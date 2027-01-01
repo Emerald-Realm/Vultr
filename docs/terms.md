@@ -5,7 +5,7 @@ permalink: /terms/
 
 # Terms of Use
 
-**Last updated: June 17, 2026**
+**Last updated 1 January 2027**
 
 Raven Audiobook Player ("Raven") is free, open-source software provided by Emerald Realm. By installing or using Raven you agree to these terms.
 
@@ -19,7 +19,25 @@ Raven is provided **"as is", without warranty of any kind**, express or implied,
 
 ## Your content
 
-Raven plays audiobook files that you supply from your own device. You are responsible for ensuring you have the right to use those files. Raven does not provide, sell, or stream any audiobook content.
+Raven plays audiobooks and opens e-books and documents that you supply from your own device. You are responsible for ensuring you have the right to use those files. Raven does not provide, sell, or stream any book content.
+
+## Audiobooks made with text-to-speech
+
+Raven can turn a book you imported into an audiobook, using a voice you downloaded in Raven. Before the first conversion, Raven asks you to confirm the following, and by using the feature you agree that:
+
+- you own the book or have permission to make an audio copy of it;
+- the audio copy is for your own private, personal use;
+- you will not share, sell, publish, or upload the audio copy, unless the rights holder allows it.
+
+Copyright law differs between countries, and some books forbid audio copies even for personal use. Check the terms of your book if you are unsure. The voices are Phonon 31M by Gradium, under the Apache 2.0 licence.
+
+## Protected books
+
+Raven does not remove or bypass DRM or any other copy protection. Books protected by DRM cannot be imported.
+
+## Automatic features
+
+Chapters that Raven finds from long pauses, text extracted from PDF files, and audiobooks made with text-to-speech are produced automatically and can contain mistakes. Your original files are never changed.
 
 ## Acceptable use
 
@@ -27,8 +45,8 @@ Use Raven lawfully. Do not use it to infringe copyright or other rights.
 
 ## Changes
 
-These terms may be updated from time to time; the "Last updated" date will reflect any change.
+These terms describe the archived open-source edition of Raven.
 
-## Contact
+## Archive
 
-Questions? Open an issue at <https://github.com/Emerald-Realm/Vultr/issues>.
+This edition is no longer maintained. The [source archive](https://github.com/Emerald-Realm/Vultr) is read-only.

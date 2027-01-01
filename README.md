@@ -1,43 +1,17 @@
-# Raven
+# Raven · Legacy Android source
 
-**Raven** is a minimalist, offline, open-source audiobook player for Android — built for reliability and simplicity. No accounts, no ads, no tracking; just your own audiobooks, played beautifully.
+**Archived on 1 January 2027.** This repository is read-only. Maintenance, security updates, issue responses and pull request reviews have ended.
 
-Open source audiobook player with the best experience.
+**[Get the final Android 1.19 and macOS 1.10 sources on KMP](https://github.com/Emerald-Realm/Vultr/tree/KMP)**
 
-## Screenshots
+This branch preserves the earlier Android 1.7 player and serves the [archive website](https://emerald-realm.github.io/Vultr/). The site and policy documents describe the final open-source edition.
 
-<p>
-  <img src="UI%20shots/Playstore.png" width="180" alt="Raven library screen" />
-  <img src="UI%20shots/Playstore-1.png" width="180" alt="Raven book details screen" />
-  <img src="UI%20shots/Playstore-2.png" width="180" alt="Raven now playing screen" />
-  <img src="UI%20shots/Playstore-3.png" width="180" alt="Raven history screen" />
-  <img src="UI%20shots/Playstore-4.png" width="180" alt="Raven settings screen" />
-  <img src="UI%20shots/Playstore-5.png" width="180" alt="Raven onboarding screen" />
-  <img src="UI%20shots/Playstore-6.png" width="180" alt="Raven audiobook controls" />
-</p>
+## Build Android 1.7
 
-## Documentation
+Install JDK 25 and Android SDK 36. Set `ANDROID_HOME` to the SDK directory and run `./gradlew --no-scan :app:assemblePlayDebug` from this branch. The debug APK appears in `app/build/outputs/apk/play/debug/`. No release signing credentials are required.
 
-- [Privacy Policy](docs/privacy-policy.md)
-- [Terms of Use](docs/terms.md)
-- [Open Source Licenses](docs/licenses.md)
-- [FAQ](docs/faq.md)
-- [Architecture](docs/architecture.md) · [Development](docs/development.md)
+Use a fresh clone if you worked on this project before the archive date. Merging older history can restore files removed during cleanup.
 
-Site (GitHub Pages): https://emerald-realm.github.io/Vultr/
+[Build the final version](docs/development.md) · [FAQ](docs/faq.md) · [Privacy](docs/privacy-policy.md) · [Terms](docs/terms.md) · [Third-party licenses](docs/licenses.md)
 
-## Building
-
-```
-./gradlew :app:assemblePlayDebug      # debug APK
-./gradlew :app:bundlePlayRelease      # release AAB (requires signing config)
-./gradlew voiceUnitTest               # run unit tests
-```
-
-See [docs/development.md](docs/development.md) for environment setup.
-
-## License & attribution
-
-Raven is licensed under the [GNU GPLv3](LICENSE.md). By contributing, you agree to license your code under the same terms.
-
-Raven is an independent fork of the open-source [Voice](https://github.com/PaulWoitaschek/Voice) audiobook player (© Paul Woitaschek and contributors, GPLv3). It is not affiliated with or endorsed by the Voice project. See [ATTRIBUTION.md](ATTRIBUTION.md).
+Raven is an independent fork of [Voice](https://github.com/PaulWoitaschek/Voice), © Paul Woitaschek and contributors. The source remains available under [GNU GPLv3](LICENSE.md). See [Attribution](ATTRIBUTION.md).

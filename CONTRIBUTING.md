@@ -1,6 +1,3 @@
-# <a name="contrib">Contribution</a>
+# Contributing
 
-## <a name="trans">Translations</a>
-Raven does not currently run its own public translation service.
-
-Translation improvements can be contributed through normal GitHub pull requests by editing the string resources in `core/strings/src/main/res/`.
+The public edition is archived. Issues, pull requests and translation submissions are closed. Fork the source for your own work and retain the [license](https://github.com/Emerald-Realm/Vultr/blob/KMP/LICENSE.md) and [attribution](https://github.com/Emerald-Realm/Vultr/blob/KMP/ATTRIBUTION.md).

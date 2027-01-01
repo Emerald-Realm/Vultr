@@ -54,12 +54,6 @@ android {
     testInstrumentationRunner = "voice.app.VoiceJUnitRunner"
   }
 
-  sourceSets {
-    named("androidTest") {
-      assets.directories += layout.projectDirectory.dir("../Images").asFile.path
-    }
-  }
-
   fun createSigningConfig(name: String): ApkSigningConfig? {
     val rootPropertiesFile = layout.settingsDirectory.file("keystore.properties").asFile
       .takeIf { it.canRead() }
@@ -166,9 +160,16 @@ android {
         }
       }
       if (!hasSigningConfig) {
-        throw GradleException(
-          "Release builds require signing. Create an ignored keystore.properties file at the repo root.",
-        )
+        val taskSuffix = variant.name.replaceFirstChar { it.uppercase() }
+        tasks.configureEach {
+          if (name == "package$taskSuffix" || name == "bundle$taskSuffix") {
+            doFirst {
+              throw GradleException(
+                "Release builds require signing. Create an ignored keystore.properties file at the repo root.",
+              )
+            }
+          }
+        }
       }
     }
   }
