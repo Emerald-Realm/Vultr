@@ -1,63 +1,115 @@
-// One process per voice session. Only model paths and a speaker ID go in argv.
-// Requests are UTF-8 preceded by a 32-bit byte count. Responses are the sample
-// rate, a 32-bit frame count and mono Float32 PCM, all little-endian on arm64.
+// One process per voice session: RavenVoice <model folder> <voice id>.
+// Requests are UTF-8 preceded by a 32-bit byte count. Responses are a 32-bit frame count and
+// mono Float32 PCM at 24 kHz, all little-endian on arm64, in the order of the requests.
+// Several requests can wait at once. One reader per thread takes the next one.
+#include <algorithm>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
+#include <future>
+#include <mutex>
+#include <optional>
 #include <string>
+#include <thread>
 #include <vector>
-#include "c-api.h"
 extern "C" {
 #include "ptts.h"
 }
 
+using Audio = std::vector<float>;
+
+struct Request {
+    std::string text;
+    std::promise<Audio> audio;
+};
+
+template <typename Item> class Queue {
+  public:
+    void push(Item item) {
+        { std::lock_guard<std::mutex> hold(lock); items.push_back(std::move(item)); }
+        changed.notify_one();
+    }
+    void close() {
+        { std::lock_guard<std::mutex> hold(lock); closed = true; }
+        changed.notify_all();
+    }
+    std::optional<Item> pop() {
+        std::unique_lock<std::mutex> hold(lock);
+        changed.wait(hold, [this] { return closed || !items.empty(); });
+        if (items.empty()) return std::nullopt;
+        Item item = std::move(items.front());
+        items.pop_front();
+        return item;
+    }
+
+  private:
+    std::mutex lock;
+    std::condition_variable changed;
+    std::deque<Item> items;
+    bool closed = false;
+};
+
 static bool collect(const float *samples, size_t count, void *context) {
-    auto &pcm = *static_cast<std::vector<float> *>(context);
+    auto &pcm = *static_cast<Audio *>(context);
     pcm.insert(pcm.end(), samples, samples + count);
     return true;
 }
 
-int main(int argc, char **argv) {
-    if (argc != 6) return 1;
-    PttsHandle *phonon = nullptr;
-    const SherpaOnnxOfflineTts *piper = nullptr;
-    const std::string directory = argv[1], model = argv[2];
-    const std::string tokens = directory + "/tokens.txt";
-    if (model.empty()) {
-        phonon = ptts_new(directory.c_str(), PTTS_UNIT_CPU, "en");
-        if (!phonon || !ptts_set_voice(phonon, argv[3])) return 2;
-    } else {
-        SherpaOnnxOfflineTtsConfig config{};
-        config.model.vits.model = model.c_str();
-        config.model.vits.tokens = tokens.c_str();
-        config.model.vits.data_dir = argv[4];
-        config.model.provider = "cpu";
-        config.model.num_threads = 2;
-        config.max_num_sentences = 2;
-        piper = SherpaOnnxCreateOfflineTts(&config);
-        if (!piper) return 3;
+static void speak(PttsHandle *reader, Queue<Request> &requests) {
+    while (auto request = requests.pop()) {
+        Audio pcm;
+        PttsResult result{};
+        if (!ptts_speak(reader, request->text.c_str(), collect, &pcm, &result)) pcm.clear();
+        request->audio.set_value(std::move(pcm));
     }
+    ptts_free(reader);
+}
+
+static bool readText(std::string &text) {
     uint32_t bytes;
-    while (fread(&bytes, sizeof(bytes), 1, stdin) == 1) {
-        if (bytes > 16384) return 4;
-        std::string text(bytes, '\0');
-        if (fread(text.data(), 1, bytes, stdin) != bytes) return 4;
-        std::vector<float> pcm;
-        uint32_t rate = 24000;
-        if (phonon) {
-            PttsResult result{};
-            if (!ptts_speak(phonon, text.c_str(), collect, &pcm, &result)) return 5;
-        } else {
-            auto *audio = SherpaOnnxOfflineTtsGenerate(piper, text.c_str(), atoi(argv[3]), atof(argv[5]));
-            if (!audio || audio->n <= 0) return 6;
-            rate = audio->sample_rate;
-            collect(audio->samples, audio->n, &pcm);
-            SherpaOnnxDestroyOfflineTtsGeneratedAudio(audio);
-        }
-        uint32_t frames = pcm.size();
-        if (!frames || fwrite(&rate, 4, 1, stdout) != 1 || fwrite(&frames, 4, 1, stdout) != 1 ||
-            fwrite(pcm.data(), 4, frames, stdout) != frames || fflush(stdout)) return 7;
+    if (fread(&bytes, sizeof(bytes), 1, stdin) != 1 || bytes > 16384) return false;
+    text.resize(bytes);
+    return fread(text.data(), 1, bytes, stdin) == bytes;
+}
+
+static bool writeAudio(const Audio &pcm) {
+    const uint32_t frames = pcm.size();
+    return frames && fwrite(&frames, 4, 1, stdout) == 1 &&
+           fwrite(pcm.data(), 4, frames, stdout) == frames && !fflush(stdout);
+}
+
+int main(int argc, char **argv) {
+    if (argc != 3) return 1;
+    // Each reader stays on its own thread. Without this, every one of them uses all the cores.
+    setenv("RAYON_NUM_THREADS", "1", 1);
+    setenv("PTTS_INLINE", "1", 1);
+    PttsHandle *first = ptts_new(argv[1], PTTS_UNIT_CPU, "en");
+    if (!first || !ptts_set_voice(first, argv[2])) return 2;
+    std::vector<PttsHandle *> readers{first};
+    while (readers.size() < std::clamp(std::thread::hardware_concurrency() / 2, 1u, 4u)) {
+        PttsHandle *reader = ptts_fork(first);
+        if (!reader) break;
+        readers.push_back(reader);
     }
-    if (phonon) ptts_free(phonon);
-    if (piper) SherpaOnnxDestroyOfflineTts(piper);
+    Queue<Request> requests;
+    Queue<std::future<Audio>> answers;
+    std::vector<std::thread> threads;
+    for (auto reader : readers) threads.emplace_back(speak, reader, std::ref(requests));
+    std::thread writer([&answers] {
+        while (auto answer = answers.pop()) {
+            if (!writeAudio(answer->get())) _Exit(3);
+        }
+    });
+    std::string text;
+    while (readText(text)) {
+        Request request{text, {}};
+        answers.push(request.audio.get_future());
+        requests.push(std::move(request));
+    }
+    requests.close();
+    answers.close();
+    for (auto &thread : threads) thread.join();
+    writer.join();
     return 0;
 }

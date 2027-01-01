@@ -2,25 +2,25 @@
 import AVFoundation
 import Darwin
 
-/// One model load per conversion. Only the serial queue touches the pipes.
-/// Closing stdin also lets the helper exit when Raven quits.
+/// One model load per conversion. The helper reads several passages at once and answers in the
+/// order they were sent. Closing stdin also lets it exit when Raven quits.
 final class VoiceSession: @unchecked Sendable {
-    let id: String
-    let rate: Float
+    static let sampleRate = 24000.0
+    /// Two passages for each of the helper's readers, so none of them waits for the next one.
+    static let lookahead = 8
+    let voice: String
     private let process = Process()
-    private let queue = DispatchQueue(label: "Raven.voice", qos: .userInitiated)
+    private let sending = DispatchQueue(label: "Raven.voice.send", qos: .userInitiated)
+    private let receiving = DispatchQueue(label: "Raven.voice.receive", qos: .userInitiated)
     private let input = Pipe()
     private let output = Pipe()
 
-    init(voice: LocalVoice, package: VoicePackage, rate: Float, runtime: VoiceRuntime) throws {
-        guard runtime.available else { throw VoiceError.unavailable }
+    init(voice: LocalVoice, runtime: VoiceRuntime) throws {
+        guard runtime.available, let package = SharedCore.voicePackage else { throw VoiceError.unavailable }
         guard package.installed(in: runtime.root) else { throw VoiceError.missing }
-        self.id = voice.id
-        self.rate = rate
-        let directory = runtime.root.appending(path: package.id)
-        let model = package.onnx.map { directory.appending(path: $0).path } ?? ""
+        self.voice = voice.id
         process.executableURL = runtime.executable
-        process.arguments = [directory.path, model, voice.speaker, runtime.phonemes.path, String(rate * 2)]
+        process.arguments = [runtime.root.appending(path: package.id).path, voice.speaker]
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
@@ -30,24 +30,27 @@ final class VoiceSession: @unchecked Sendable {
 
     deinit { try? input.fileHandleForWriting.close() }
 
-    func speak(_ text: String) async throws -> AVAudioPCMBuffer {
-        let (rate, bytes) = try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(UInt32, Data), Error>) in
-                queue.async { [self] in
+    /// A failed write ends the helper, and the next `receive` reports it.
+    func send(_ text: String) {
+        sending.async { [self] in
+            let data = Data(text.utf8)
+            var count = UInt32(data.count).littleEndian
+            do { try input.fileHandleForWriting.write(contentsOf: withUnsafeBytes(of: &count) { Data($0) } + data) }
+            catch { terminate() }
+        }
+    }
+
+    func receive() async throws -> AVAudioPCMBuffer {
+        let bytes = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
+                receiving.async { [self] in
                     let timeout = DispatchWorkItem { [weak self] in self?.terminate() }
                     DispatchQueue.global().asyncAfter(deadline: .now() + 120, execute: timeout)
                     defer { timeout.cancel() }
                     do {
-                        let data = Data(text.utf8)
-                        guard data.count <= 16384 else { throw SpeechFailure.noAudio }
-                        var count = UInt32(data.count).littleEndian
-                        try input.fileHandleForWriting.write(contentsOf: withUnsafeBytes(of: &count) { Data($0) } + data)
-                        let header = try read(8)
-                        let (rate, frames) = header.withUnsafeBytes {
-                            ($0.loadUnaligned(as: UInt32.self), $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self))
-                        }
-                        guard [22050, 24000].contains(rate), frames > 0, frames < rate * 300 else { throw SpeechFailure.noAudio }
-                        continuation.resume(returning: (rate, try read(Int(frames) * 4)))
+                        let frames = try read(4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
+                        guard frames > 0, Double(frames) < Self.sampleRate * 300 else { throw SpeechFailure.noAudio }
+                        continuation.resume(returning: try read(Int(frames) * 4))
                     } catch {
                         continuation.resume(throwing: SpeechFailure.noAudio)
                     }
@@ -56,7 +59,7 @@ final class VoiceSession: @unchecked Sendable {
         } onCancel: { [self] in terminate() }
         try Task.checkCancellation()
         let frames = AVAudioFrameCount(bytes.count / 4)
-        guard let format = AVAudioFormat(standardFormatWithSampleRate: Double(rate), channels: 1),
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: Self.sampleRate, channels: 1),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames),
               let samples = buffer.floatChannelData?[0] else { throw SpeechFailure.noAudio }
         buffer.frameLength = frames

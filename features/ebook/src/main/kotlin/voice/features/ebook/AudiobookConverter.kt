@@ -48,7 +48,7 @@ import voice.core.scanner.MediaScanTrigger
 import voice.features.ebook.voices.SavedVoice
 import voice.features.ebook.voices.Synthesizer
 import voice.features.ebook.voices.SynthesizerFactory
-import voice.features.ebook.voices.VoiceCatalog
+import voice.features.ebook.voices.VoiceModel
 import voice.features.ebook.voices.VoiceUnavailableException
 import java.io.File
 import java.nio.ByteBuffer
@@ -171,7 +171,7 @@ class AudiobookConverter(
   private var worker: Job? = null
   private var chapterJob: Job? = null
   private var activeBookId: String? = null
-  private val speeds = mutableMapOf<String, SpeedMeter>()
+  private val speed = SpeedMeter(VoiceModel.TYPICAL_CHARACTERS_PER_SECOND)
   private var lastNotified = 0L
 
   val libraryRoot: File get() = File(context.filesDir, "generated-audiobooks")
@@ -248,11 +248,7 @@ class AudiobookConverter(
       }
     }
     val characters = chapterIndices.sumOf { synchronized(lengthCache) { lengthCache["${document.id}:$it"] } ?: 0L }
-    return speedOf(voice.modelId).secondsFor(characters)
-  }
-
-  private fun speedOf(modelId: String): SpeedMeter = synchronized(speeds) {
-    speeds.getOrPut(modelId) { SpeedMeter(VoiceCatalog.typicalCharactersPerSecond(modelId)) }
+    return speed.secondsFor(characters)
   }
 
   /** Text of one chapter, for a preview with the listener's own book. */
@@ -495,7 +491,6 @@ class AudiobookConverter(
       val folder = folderFor(document).apply { mkdirs() }
       val cover = File(folder, "cover.jpg")
       if (!cover.exists()) writeSquareCover(document, cover)
-      val speed = speedOf(voice.modelId)
       val segments = engines.use(voice) { synthesizer ->
         coroutineContext.ensureActive()
         // The new audio goes to a hidden file first. The old chapter stays playable until the
@@ -587,7 +582,7 @@ class AudiobookConverter(
     val ahead = queues.values.takeWhile { it !== queue }.sumOf { other ->
       other.currentCharactersLeft + other.pending.sumOf { synchronized(lengthCache) { lengthCache["${other.document.id}:${it.index}"] } ?: 0L }
     }
-    return speedOf(voice.modelId).secondsFor(queue.currentCharactersLeft + pendingCharacters + ahead)
+    return speed.secondsFor(queue.currentCharactersLeft + pendingCharacters + ahead)
   }
 
   /** The notification follows the chapter being made, at most once a second. */
@@ -674,7 +669,7 @@ class AudiobookConverter(
     val lanes = synthesizer.lanes.coerceIn(1, chunks.size.coerceAtLeast(1))
     val results = List(lanes) { kotlinx.coroutines.channels.Channel<FloatArray>(capacity = 1) }
     results.forEachIndexed { lane, channel ->
-      launch(Dispatchers.Default) {
+      launch(Dispatchers.IO) {
         for (index in lane until chunks.size step lanes) channel.send(synthesizer.speakOn(lane, chunks[index]))
         channel.close()
       }
@@ -782,7 +777,7 @@ class AudiobookConverter(
 
 
   /**
-   * This phone's speed with one voice model, in characters a second. It starts from a typical
+   * This phone's speed of making audio, in characters a second. It starts from a typical
    * speed and follows the time each piece of text takes to speak, so loading the model and
    * saving the audio do not count.
    */

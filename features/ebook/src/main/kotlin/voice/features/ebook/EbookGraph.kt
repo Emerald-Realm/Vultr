@@ -20,7 +20,6 @@ interface EbookGraph {
   val modelInstaller: voice.features.ebook.voices.ModelInstaller
   val savedVoices: voice.features.ebook.voices.SavedVoices
   val voicePreviewer: voice.features.ebook.voices.VoicePreviewer
-  val sampleCache: voice.features.ebook.voices.SampleCache
   val enginePool: voice.features.ebook.voices.EnginePool
   val captionSession: voice.features.ebook.captions.CaptionSession
   val captionStore: voice.features.ebook.captions.CaptionStore
@@ -84,6 +83,12 @@ interface EbookNavEntries {
   @IntoSet
   fun voicesEntry(): NavEntryProvider<*> = NavEntryProvider<Destination.Voices> { key ->
     NavEntry(key) { voice.features.ebook.voices.VoicesScreen() }
+  }
+
+  @Provides
+  @IntoSet
+  fun captionsEntry(): NavEntryProvider<*> = NavEntryProvider<Destination.Captions> { key ->
+    NavEntry(key) { voice.features.ebook.captions.CaptionsScreen() }
   }
 
   @Provides

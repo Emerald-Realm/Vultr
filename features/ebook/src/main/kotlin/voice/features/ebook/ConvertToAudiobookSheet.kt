@@ -49,7 +49,7 @@ import voice.core.data.BookId
 import voice.core.data.ebook.SourceDocument
 import voice.core.ui.RavenTheme
 import voice.features.ebook.voices.ModelState
-import voice.features.ebook.voices.VoiceCatalog
+import voice.features.ebook.voices.VoiceModel
 import voice.navigation.Destination
 import voice.core.ui.R as UiR
 
@@ -71,7 +71,6 @@ fun ConvertToAudiobookSheet(
   val savedVoices by graph.savedVoices.voices.collectAsState()
   val consented by graph.ebookPreferences.conversionConsent.collectAsState()
   val playing by previewer.playing.collectAsState()
-  val loading by previewer.loading.collectAsState()
   var chapters by remember { mutableStateOf<List<String>>(emptyList()) }
   var converted by remember { mutableStateOf(setOf<Int>()) }
   var voiceKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -98,7 +97,7 @@ fun ConvertToAudiobookSheet(
   }
   LaunchedEffect(savedVoices) {
     if (voiceKey == null || savedVoices.none { it.key == voiceKey }) {
-      voiceKey = (savedVoices.firstOrNull { graph.modelInstaller.isInstalled(it.modelId) } ?: savedVoices.firstOrNull())?.key
+      voiceKey = savedVoices.firstOrNull()?.key
     }
   }
   var estimate by remember { mutableStateOf<Long?>(null) }
@@ -107,7 +106,7 @@ fun ConvertToAudiobookSheet(
     estimate = if (voice == null || selected.isEmpty()) null else runCatching { converter.estimateSeconds(document, selected, voice) }.getOrNull()
   }
   DisposableEffect(Unit) { onDispose { previewer.stop() } }
-  // Loading a model takes seconds, so it starts while the listener picks chapters.
+  // Loading the voices takes a moment, so it starts while the listener picks chapters.
   LaunchedEffect(voiceKey, consented) {
     if (consented) savedVoices.firstOrNull { it.key == voiceKey }?.let { graph.enginePool.warm(it) }
   }
@@ -166,9 +165,8 @@ fun ConvertToAudiobookSheet(
         return@Column
       }
 
-      val chosenModelId = savedVoices.firstOrNull { it.key == voiceKey }?.modelId ?: VoiceCatalog.PHONON
-      val modelState = graph.modelInstaller.states.collectAsState().value[chosenModelId]
-      val voicesReady = chosenModelId == VoiceCatalog.SYSTEM || modelState == ModelState.Installed
+      val modelState = graph.modelInstaller.states.collectAsState().value[VoiceModel.id]
+      val voicesReady = modelState == ModelState.Installed
 
       // The choices scroll; the button below them stays on screen whatever happens above.
       Column(
@@ -194,20 +192,14 @@ fun ConvertToAudiobookSheet(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
               Text(voice.name, fontSize = 14.sp, color = RavenTheme.colors.title)
-              Text(voice.detail.substringAfter(" · ", voice.detail), fontSize = 12.sp, color = RavenTheme.colors.caption)
+              Text(voice.detail, fontSize = 12.sp, color = RavenTheme.colors.caption)
             }
-            if (loading == voice.key) {
-              androidx.compose.foundation.layout.Box(Modifier.padding(12.dp), contentAlignment = Alignment.Center) {
-                androidx.compose.material3.CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = RavenTheme.colors.primary)
-              }
-            } else {
-              IconAction(
-                if (playing == voice.key) UiR.drawable.ic_mage_stop_circle else UiR.drawable.ic_mage_play_circle,
-                "Play sample",
-                tint = RavenTheme.colors.primary,
-              ) {
-                if (playing == voice.key) previewer.stop() else previewer.speak(voice)
-              }
+            IconAction(
+              if (playing == voice.key) UiR.drawable.ic_mage_stop_circle else UiR.drawable.ic_mage_play_circle,
+              "Play sample",
+              tint = RavenTheme.colors.primary,
+            ) {
+              if (playing == voice.key) previewer.stop() else previewer.speak(voice)
             }
           }
         }
@@ -263,21 +255,19 @@ fun ConvertToAudiobookSheet(
         )
       }
       when {
-        voice != null && voice.modelId != VoiceCatalog.SYSTEM && !voicesReady && VoiceCatalog.model(voice.modelId) != null -> {
-          // The chosen voice's model downloads right here, without a trip to the Voices screen.
-          val model = VoiceCatalog.model(voice.modelId)!!
-          val what = if (model.id == VoiceCatalog.PHONON) "voices" else voice.name
+        voice != null && !voicesReady -> {
+          // The voices download right here, without a trip to the Voices screen.
           when (modelState) {
             is ModelState.Downloading -> {
-              Text("Downloading $what · ${((modelState.doneBytes * 100) / modelState.totalBytes.coerceAtLeast(1))}%", fontSize = 13.sp, color = RavenTheme.colors.caption)
+              Text("Downloading voices · ${((modelState.doneBytes * 100) / modelState.totalBytes.coerceAtLeast(1))}%", fontSize = 13.sp, color = RavenTheme.colors.caption)
               LinearProgressIndicator(progress = { modelState.doneBytes.toFloat() / modelState.totalBytes.coerceAtLeast(1) }, modifier = Modifier.fillMaxWidth())
             }
             ModelState.Verifying -> {
               Text("Checking the download", fontSize = 13.sp, color = RavenTheme.colors.caption)
               LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
-            else -> Button(onClick = { graph.modelInstaller.install(model) }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-              Text("Download $what · ${formatBytes(model.installedSizeBytes)}")
+            else -> Button(onClick = { graph.modelInstaller.install(VoiceModel) }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+              Text("Download voices · ${formatBytes(VoiceModel.downloadBytes)}")
             }
           }
         }
@@ -294,7 +284,7 @@ fun ConvertToAudiobookSheet(
                 askBatteryExemption()
               }
             },
-            enabled = voice != null && graph.modelInstaller.isInstalled(voice.modelId) && selected.isNotEmpty(),
+            enabled = voice != null && selected.isNotEmpty(),
             modifier = Modifier.fillMaxWidth().height(48.dp),
           ) {
             Text(

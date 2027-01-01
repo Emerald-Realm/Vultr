@@ -4,6 +4,7 @@ import android.os.Build
 import android.os.Process
 import voice.features.ebook.voices.ModelFile
 import voice.features.ebook.voices.ModelPackage
+import voice.features.ebook.voices.ModelState
 
 /**
  * TinyASR by Telegram (Apache 2.0) turns the narrator's voice into text on the phone. On five
@@ -28,3 +29,5 @@ internal object CaptionModel : ModelPackage {
 
 /** The native library exists for 64-bit ARM only, which is almost every phone since 2017. */
 val captionsAvailable: Boolean by lazy { Process.is64Bit() && Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a" }
+
+fun captionsInstalled(states: Map<String, ModelState>): Boolean = states[CaptionModel.id] == ModelState.Installed

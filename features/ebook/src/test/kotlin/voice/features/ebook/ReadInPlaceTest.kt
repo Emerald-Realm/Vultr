@@ -104,9 +104,43 @@ class ReadInPlaceTest {
 
     val direct = open(files(file))
     listOf(open(MemoryFiles.fromZip(file.inputStream())), open(FolderFiles(folder))).forEach { other ->
-      other.manifest() shouldBe direct.manifest()
+      other.manifest().copy(edition = null) shouldBe direct.manifest().copy(edition = null)
       direct.manifest().chapters.forEach { other.chapterHtml(it.file) shouldBe direct.chapterHtml(it.file) }
     }
+  }
+
+  @Test
+  fun `a saved chapter list opens one chapter without the rest of the book`() {
+    val file = epub()
+    val saved = open(files(file)).manifest()
+    val joined = open(files(file)).chapterHtml(saved.chapters[0].file)
+
+    val reopened = OpenBook(files(file), saved) { error("The whole book was read") }
+
+    reopened.chapterHtml(saved.chapters[0].file) shouldBe joined
+  }
+
+  @Test
+  fun `positions of another edition are not used`() {
+    val files = files(epub())
+    val saved = open(files).manifest().copy(edition = 1)
+
+    val _ = shouldThrow<IllegalStateException> {
+      OpenBook(files, saved) { error("The whole book was read") }.chapterHtml(saved.chapters[0].file)
+    }
+  }
+
+  @Test
+  fun `a replaced or deleted file is noticed`() {
+    val file = epub()
+    val files = files(file)
+    files.isCurrent() shouldBe true
+
+    file.appendText("more")
+    files.isCurrent() shouldBe false
+
+    file.delete()
+    files.isCurrent() shouldBe false
   }
 
   @Test

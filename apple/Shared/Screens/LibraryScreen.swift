@@ -22,6 +22,7 @@ struct LibraryScreen: View {
     @State private var width: CGFloat = 0
     @AppStorage private var shelf: Shelf
     @AppStorage(PreferenceKey.sort) private var sort = LibrarySort.title
+    @AppStorage(PreferenceKey.sortReversed) private var reversed = false
 
     init(kind: Kind) {
         self.kind = kind
@@ -37,14 +38,7 @@ struct LibraryScreen: View {
             (shelf == .all || shelf == Shelf.status(marks[$0.url.path])) &&
             (query.isEmpty || model.title($0).localizedStandardContains(query))
         }
-        let visible: [LibraryBook] = switch sort {
-        case .title: matches.sorted { model.title($0).localizedStandardCompare(model.title($1)) == .orderedAscending }
-        case .reverse: matches.sorted { model.title($0).localizedStandardCompare(model.title($1)) == .orderedDescending }
-        case .added: matches.sorted { $0.added > $1.added }
-        case .recent: matches.sorted {
-            (marks[$0.url.path]?.updated ?? .distantPast) > (marks[$1.url.path]?.updated ?? .distantPast)
-        }
-        }
+        let visible = sort.arrange(matches, reversed: reversed, facts: model.sortFacts)
         let columns = layout.columnCount(width: width, preferred: choice.columns)
 
         Page(title: libraries == .together ? "All books" : audio ? "Audio" : "E-books") {
@@ -66,7 +60,7 @@ struct LibraryScreen: View {
                             ScrollView(.horizontal, showsIndicators: false) { filters }
                         }
                         Spacer(minLength: 0)
-                        LibraryMenu()
+                        LibraryControls()
                     }
                     if visible.isEmpty {
                         EmptyState(icon: .search, title: "No matching books",
@@ -113,6 +107,9 @@ struct LibraryScreen: View {
                 .padding(.horizontal, PageLayout.gutter)
             }
         }
+        #if os(macOS)
+        .task(id: sort.readsFiles ? books : []) { if sort.readsFiles { await model.player.info.loadDetails(books) } }
+        #endif
     }
 
     private var filters: some View {

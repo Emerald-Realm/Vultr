@@ -1,0 +1,119 @@
+diff --git a/ptts-ffi/include/ptts.h b/ptts-ffi/include/ptts.h
+index 089cf0a..f2207ec 100644
+--- a/ptts-ffi/include/ptts.h
++++ b/ptts-ffi/include/ptts.h
+@@ -35,6 +35,9 @@ typedef bool (*PttsFrameFn)(const float *pcm, size_t n, void *user);
+ /// to load; a checkpoint folder without voices loads, lists none, and speaks in no particular
+ /// voice.
+ PttsHandle *ptts_new(const char *dir, uint32_t unit, const char *lang);
++/// A second handle on the weights `h` loaded, with its voice and settings, to speak at the same time
++/// from another thread. Free every handle, in any order. NULL on failure.
++PttsHandle *ptts_fork(const PttsHandle *h);
+ bool ptts_speak(PttsHandle *h, const char *text, PttsFrameFn cb, void *user, PttsResult *out);
+ /// NUL-separated voice names, ending in a second NUL. Borrowed.
+ const char *ptts_voices(const PttsHandle *h);
+diff --git a/ptts-ffi/src/cpu.rs b/ptts-ffi/src/cpu.rs
+index 9684469..823f2e6 100644
+--- a/ptts-ffi/src/cpu.rs
++++ b/ptts-ffi/src/cpu.rs
+@@ -10,13 +10,15 @@ use ptts::checkpoint::read_config;
+ use ptts::preprocess::Normalize;
+ use ptts::synth::{DeviceKind, Quant, SpeechOptions, Synth, SynthBuilder};
+ use std::path::Path;
++use std::sync::Arc;
+ 
+ /// Weight files tried in order, with the format each loads as.
+ const WEIGHTS: [(&str, Quant); 2] =
+     [("model.q8.gguf", Quant::Q80), ("model.safetensors", Quant::F32)];
+ 
+ pub struct Engine {
+-    synth: Synth,
++    /// Shared by the engines [`Self::fork`] makes.
++    synth: Arc<Synth>,
+     voices: Vec<String>,
+     languages: Vec<String>,
+     voice: Option<String>,
+@@ -53,7 +55,9 @@ impl Engine {
+         let mut builder = SynthBuilder::new(cfg, weights, Normalize::OFF)
+             .tokenizer_file(dir.join("tokenizer.json"))
+             .device(DeviceKind::Cpu)
+-            .quant(quant);
++            .quant(quant)
++            // With one engine per core, a second decoding thread each only adds contention.
++            .inline_decode(std::env::var_os("PTTS_INLINE").is_some());
+         for (name, path) in voices {
+             builder = builder.add_voice(name, path);
+         }
+@@ -66,11 +70,25 @@ impl Engine {
+             temperature: None,
+             seed: None,
+             normalize,
+-            synth,
++            synth: Arc::new(synth),
+             frame_size,
+         })
+     }
+ 
++    /// A second engine on the same weights, to speak at the same time from another thread.
++    pub fn fork(&self) -> Self {
++        Self {
++            synth: Arc::clone(&self.synth),
++            voices: self.voices.clone(),
++            languages: self.languages.clone(),
++            voice: self.voice.clone(),
++            temperature: self.temperature,
++            seed: self.seed,
++            normalize: self.normalize,
++            frame_size: self.frame_size,
++        }
++    }
++
+     pub fn voices(&self) -> &[String] {
+         &self.voices
+     }
+@@ -88,7 +106,8 @@ impl Engine {
+     /// Add the voice file at `path` as `name`, replacing a voice of that name. The loader
+     /// refuses a file made for another model, by the encoder its metadata records.
+     pub fn add_voice(&mut self, name: &str, path: &Path) -> Result<(), String> {
+-        self.synth.add_voice_file(name, path).map_err(|e| e.to_string())?;
++        let synth = Arc::get_mut(&mut self.synth).ok_or("add voices before ptts_fork")?;
++        synth.add_voice_file(name, path).map_err(|e| e.to_string())?;
+         self.voices = self.synth.voices();
+         Ok(())
+     }
+diff --git a/ptts-ffi/src/lib.rs b/ptts-ffi/src/lib.rs
+index bf2531f..32cbfca 100644
+--- a/ptts-ffi/src/lib.rs
++++ b/ptts-ffi/src/lib.rs
+@@ -136,6 +136,31 @@ pub unsafe extern "C" fn ptts_new(
+     }
+ }
+ 
++/// A second handle on the weights `h` loaded, with its voice and settings. Each handle speaks on
++/// one thread at a time, and different handles may speak at once. Free every one of them, in any
++/// order. Null on failure; see `ptts_last_error(NULL)`.
++///
++/// # Safety
++/// `h` must come from `ptts_new` or `ptts_fork`, and no other call may use it meanwhile.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn ptts_fork(h: *const PttsHandle) -> *mut PttsHandle {
++    let h = unsafe { &*h };
++    match guarded(|| {
++        Ok(PttsHandle {
++            engine: h.engine.fork(),
++            voice_blob: h.voice_blob.clone(),
++            language_blob: h.language_blob.clone(),
++            last_error: None,
++        })
++    }) {
++        Ok(h) => Box::into_raw(Box::new(h)),
++        Err(e) => {
++            LAST_ERROR.with(|l| *l.borrow_mut() = Some(c_string(&e)));
++            std::ptr::null_mut()
++        }
++    }
++}
++
+ /// Speak `text`, calling `cb(pcm, n, user)` with each frame's audio as soon as it is decoded.
+ /// `out` then describes the whole utterance. Returns false on failure; see `ptts_last_error`.
+ ///

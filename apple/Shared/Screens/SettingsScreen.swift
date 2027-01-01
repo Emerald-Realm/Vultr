@@ -20,9 +20,9 @@ struct SettingsScreen: View {
 
     #if os(macOS)
     private var voiceSummary: String {
-        guard model.voices.runtime.available else { return "Mac voices" }
-        let count = SharedCore.voicePackages.filter { model.voices.installed.contains($0.id) }.flatMap(\.voices).count
-        return count == 0 ? "Download voices" : "\(count) installed"
+        guard model.voices.runtime.available else { return "Not available" }
+        if model.voices.job != nil { return "Downloading" }
+        return model.voices.ready ? "\(SharedCore.voices.count) voices" : "Not downloaded"
     }
     #endif
 
@@ -151,15 +151,14 @@ private struct PickerRow<Value: Hashable>: View {
     }
 
     var body: some View {
-        Menu {
-            Picker(label, selection: $selection) {
-                ForEach(options, id: \.self) { Text(title($0)).tag($0) }
-            }.pickerStyle(.inline).labelsHidden()
-        } label: {
+        PanelMenu(name: label) {
+            ForEach(options, id: \.self) { option in
+                PanelRow(title: title(option), selected: option == selection) { selection = option }
+            }
+        } label: { _ in
             SettingLabel(label: label, value: title(selection), symbol: "chevron.up.chevron.down")
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-        .accessibilityLabel(label).accessibilityValue(title(selection))
+        .accessibilityValue(title(selection))
     }
 }
 

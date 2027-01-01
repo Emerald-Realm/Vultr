@@ -20,9 +20,11 @@ data class SavedVoice(
   val key: String get() = "$modelId/$voiceId"
 }
 
+internal fun CatalogVoice.toSaved() = SavedVoice(modelId, voiceId, name, detail)
+
 /**
- * At most [MAX_SAVED] voices across every engine. Removing a model keeps its saved voices,
- * so they work again after the model is reinstalled.
+ * At most [MAX_SAVED] voices. They stay when the listener removes the download, and work again
+ * after the next one.
  */
 @SingleIn(AppScope::class)
 @Inject
@@ -55,8 +57,8 @@ class SavedVoices(context: Context) {
   private fun read(): List<SavedVoice> = preferences.getString(KEY, null)
     ?.let { runCatching { Json.decodeFromString(serializer, it) }.getOrNull() }
     .orEmpty()
-    // Voices that left the catalog cannot be downloaded again, so they would never work.
-    .filter { it.modelId == VoiceCatalog.SYSTEM || VoiceCatalog.voices.any { voice -> voice.key == it.key } }
+    // Older versions of Raven had voices that it can no longer play.
+    .mapNotNull { VoiceCatalog.voice(it.key)?.toSaved() }
     .take(MAX_SAVED)
 
   companion object {

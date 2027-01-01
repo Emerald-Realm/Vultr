@@ -23,13 +23,13 @@ Raven plays audiobooks and opens e-books and documents that you supply from your
 
 ## Audiobooks made with text-to-speech
 
-Raven can turn a book you imported into an audiobook, using a voice installed on your phone. Before the first conversion, Raven asks you to confirm the following, and by using the feature you agree that:
+Raven can turn a book you imported into an audiobook, using a voice you downloaded in Raven. Before the first conversion, Raven asks you to confirm the following, and by using the feature you agree that:
 
 - you own the book or have permission to make an audio copy of it;
 - the audio copy is for your own private, personal use;
 - you will not share, sell, publish, or upload the audio copy, unless the rights holder allows it.
 
-Copyright law differs between countries, and some books forbid audio copies even for personal use. Check the terms of your book if you are unsure. Downloadable voices come under their publishers' licences: Kokoro 82M and Phonon 31M under Apache 2.0, and Piper Lessac under MIT with espeak-ng data under GPL-3.0. Phone voices come under the licence of your phone's speech engine.
+Copyright law differs between countries, and some books forbid audio copies even for personal use. Check the terms of your book if you are unsure. The voices are Phonon 31M by Gradium, under the Apache 2.0 licence.
 
 ## Protected books
 

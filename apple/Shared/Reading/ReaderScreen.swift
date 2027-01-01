@@ -10,6 +10,7 @@ struct ReaderScreen: View {
     @State private var arrival = Arrival.saved
     @State private var page = 0
     @State private var display = false
+    @State private var contents = false
     @State private var style = ReadingStyle()
     @State private var bookOnly = false
     @State private var cues = [SpokenLine]()
@@ -36,8 +37,10 @@ struct ReaderScreen: View {
                 Spacer()
                 if isPDF { Button(originalPDF ? "Text" : "PDF") { originalPDF.toggle() } }
                 if !originalPDF {
-                    Button("Aa") { display = true }.help("Display")
-                        .popover(isPresented: $display) { ReaderDisplay(style: $style, bookOnly: $bookOnly) }
+                    Button("Aa") { display.toggle() }.help("Display")
+                        .inWindowPanel("Display", isOpen: $display) {
+                            ReaderDisplay(style: $style, bookOnly: $bookOnly) { display = false }
+                        }
                 }
                 Button("Make audiobook") { converting = true }
                     .buttonStyle(RavenButton(primary: true))
@@ -113,11 +116,18 @@ struct ReaderScreen: View {
         HStack(spacing: 10) {
             Button { select(index - 1) } label: { Image(systemName: "chevron.left") }
                 .help("Previous chapter").disabled(index == 0)
-            Picker("Chapters", selection: Binding(get: { index }, set: { select($0) })) {
-                ForEach(chapters.indices, id: \.self) { n in
-                    Text("\(n + 1). \(chapters[n].title)").lineLimit(1).tag(n)
+            Button { contents.toggle() } label: {
+                HStack {
+                    Text("\(index + 1). \(chapters[index].title)").lineLimit(1).monospacedDigit()
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(RavenColor.icon)
                 }
-            }.labelsHidden().frame(maxWidth: .infinity)
+                .font(RavenFont.font(14, .medium)).padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 32)
+                .background(RavenColor.bgStyle, in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityLabel("Chapters").accessibilityValue(chapters[index].title)
+            .inWindowPanel("Chapters", edge: .leading, isOpen: $contents) { chapterList }
             Button { select(index + 1) } label: { Image(systemName: "chevron.right") }
                 .help("Next chapter").disabled(index + 1 >= chapters.count)
             if style.pages && !originalPDF {
@@ -133,6 +143,23 @@ struct ReaderScreen: View {
                 }
             }
         }.controlSize(.large).padding(.horizontal, 16).padding(.vertical, 10)
+    }
+
+    private var chapterList: some View {
+        ScrollViewReader { list in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(chapters.indices, id: \.self) { n in
+                        PanelRow(title: "\(n + 1). \(chapters[n].title)", selected: n == index) {
+                            contents = false
+                            select(n)
+                        }.monospacedDigit()
+                    }
+                }.padding(6)
+            }
+            .frame(width: 400, height: min(420, CGFloat(chapters.count) * 36 + 10))
+            .onAppear { list.scrollTo(index, anchor: .center) }
+        }
     }
 
     private var activeLine: Int? {

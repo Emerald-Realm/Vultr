@@ -24,17 +24,17 @@ Raven reads the text from your own file and does not keep a second copy of the b
 
 ## Text-to-speech audiobooks
 
-When you choose to make an audiobook from a book, Raven turns its text into speech **on your device**, with a voice model you downloaded or with your phone's own speech engine. If you choose a phone voice, the text goes to that engine (for example Google's Speech Services); Raven lists only phone voices that work offline, and the engine's maker's privacy policy applies to it.
+When you choose to make an audiobook from a book, Raven turns its text into speech **on your device**, with the voices you downloaded. The text of your book does not leave the device.
 
 The audio files Raven creates are stored in the app's private storage and appear in your Audiobook Library. Raven never uploads them.
 
 ## Voice downloads
 
-Raven makes audiobooks with voice models, such as Phonon and Piper, which you download inside the app. A download happens only when you tap it. Raven then requests the model files from **Hugging Face** (huggingface.co), and that service receives your device's IP address and basic request information under its own privacy policy. No account, book text or personal data is sent. Voice samples ship inside the app, so playing a sample needs no connection.
+Raven makes audiobooks with ten voices, which you download together inside the app. The download happens only when you tap it. Raven then requests the files from **Hugging Face** (huggingface.co), and that service receives your device's IP address and basic request information under its own privacy policy. No account, book text or personal data is sent. Voice samples ship inside the app, so playing a sample needs no connection.
 
-Captions in the audiobook player show what the narrator says. They need one more download from **Hugging Face**, which also happens only when you tap it. Raven then turns the speech in your audiobook files into text on your device. It does not use the microphone, and no audio or text leaves your device. Raven keeps the finished text in its private storage, and you can delete it in Settings › Voices.
+Captions in the audiobook player show what the narrator says. They need one more download from **Hugging Face**, which also happens only when you tap it. Raven then turns the speech in your audiobook files into text on your device. It does not use the microphone, and no audio or text leaves your device. Raven keeps the finished text in its private storage, and you can delete it in Settings › Captions.
 
-After a model is downloaded, every audiobook is made on your device, without an internet connection.
+After the download, every audiobook is made on your device, without an internet connection.
 
 ## Chapter detection
 

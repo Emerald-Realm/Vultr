@@ -34,11 +34,10 @@ struct Narration {
 
 enum SpeechFailure: LocalizedError {
     case noAudio
-    var errorDescription: String? { "This voice did not produce audio. Choose another installed voice." }
+    var errorDescription: String? { "This voice did not produce audio. Try again or choose another voice." }
 }
 
-// AVSpeechSynthesizer delivers PCM buffers serially, ending each utterance with a zero- or one-frame sentinel.
-private final class AudioSink: @unchecked Sendable {
+private final class AudioSink {
     let url: URL
     var file: AVAudioFile?
     var seconds: Double { guard let file else { return 0 }; return Double(file.length) / file.processingFormat.sampleRate }
@@ -59,70 +58,48 @@ private final class AudioSink: @unchecked Sendable {
 
 @MainActor
 final class SpeechWriter {
-    private let synth = AVSpeechSynthesizer()
     private let runtime: VoiceRuntime
     private var session: VoiceSession?
 
     init(runtime: VoiceRuntime = VoiceRuntime()) { self.runtime = runtime }
 
-    func render(_ chapter: Chapter, voice: String, rate: Float, to output: URL, progress: (Double) -> Void) async throws {
-        if session?.id != voice || session?.rate != rate {
-            session = nil
-            if let package = VoicePackage.containing(voice), let profile = package.voices.first(where: { $0.id == voice }) {
-                session = try VoiceSession(voice: profile, package: package, rate: rate, runtime: runtime)
-            } else if voice.contains("/") {
-                throw VoiceError.unavailable
-            }
-        }
+    private func session(for voice: LocalVoice) throws -> VoiceSession {
+        if let session, session.voice == voice.id { return session }
+        let started = try VoiceSession(voice: voice, runtime: runtime)
+        session = started
+        return started
+    }
+
+    func render(_ chapter: Chapter, voice: LocalVoice, to output: URL, progress: (Double) -> Void) async throws {
+        let session = try session(for: voice)
         let fm = FileManager.default
         try fm.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
         let temp = output.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).m4a")
         let sink = AudioSink(temp)
         defer { sink.file = nil; try? fm.removeItem(at: temp) }
         let sentences = chapter.paragraphs.flatMap(SharedCore.sentences)
+        let passages = Self.passages(sentences)
+        let parts = passages.flatMap(\.parts)
         var cues = [SpokenLine]()
-        var index = 0
-        while index < sentences.count {
-            try Task.checkCancellation()
-            let first = index
-            var weight = 0
-            repeat {
-                weight += max(1, sentences[index].count)
-                index += 1
-            } while index < sentences.count && weight + sentences[index].count < (session == nil ? 450 : 400)
+        var sent = 0, received = 0
+        for passage in passages {
             let start = sink.seconds
-            let text = sentences[first..<index].joined(separator: " ")
-            if let session {
-                for part in VoiceSession.chunks(text) {
-                    try Task.checkCancellation()
-                    let buffer = try await session.speak(part)
-                    try sink.append(buffer)
+            for _ in passage.parts {
+                while sent < min(parts.count, received + VoiceSession.lookahead) {
+                    session.send(parts[sent])
+                    sent += 1
                 }
-            } else {
-                let utterance = AVSpeechUtterance(string: text)
-                utterance.voice = AVSpeechSynthesisVoice(identifier: voice) ?? AVSpeechSynthesisVoice(language: nil)
-                utterance.rate = rate
-                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                    let completion = Completion(continuation)
-                    DispatchQueue.global().asyncAfter(deadline: .now() + 90) { [weak completion] in
-                        completion?.finish(.failure(SpeechFailure.noAudio))
-                    }
-                    synth.write(utterance) { @Sendable buffer in
-                        guard let pcm = buffer as? AVAudioPCMBuffer, pcm.frameLength > 1 else {
-                            completion.finish(.success(()))
-                            return
-                        }
-                        completion.write(pcm, to: sink)
-                    }
-                }
+                try sink.append(try await session.receive())
+                received += 1
             }
-            let duration = sink.seconds - start
+            let weights = sentences[passage.range].map { max(1, $0.count) }
+            let secondsPerCharacter = (sink.seconds - start) / Double(weights.reduce(0, +))
             var offset = 0
-            for n in first..<index {
-                cues.append(SpokenLine(sentence: n, start: start + duration * Double(offset) / Double(weight)))
-                offset += max(1, sentences[n].count)
+            for (sentence, weight) in zip(passage.range, weights) {
+                cues.append(SpokenLine(sentence: sentence, start: start + secondsPerCharacter * Double(offset)))
+                offset += weight
             }
-            progress(Double(index) / Double(sentences.count))
+            progress(Double(passage.range.upperBound) / Double(sentences.count))
         }
         try Task.checkCancellation()
         guard sink.seconds > 0 else { throw SpeechFailure.noAudio }
@@ -132,26 +109,25 @@ final class SpeechWriter {
         else { try fm.moveItem(at: temp, to: output) }
     }
 
-    private final class Completion: @unchecked Sendable {
-        private let lock = NSLock()
-        private var continuation: CheckedContinuation<Void, Error>?
-        init(_ continuation: CheckedContinuation<Void, Error>) { self.continuation = continuation }
-        func write(_ pcm: AVAudioPCMBuffer, to sink: AudioSink) {
-            lock.withLock {
-                guard continuation != nil else { return }
-                do { try sink.append(pcm) }
-                catch {
-                    continuation?.resume(throwing: error)
-                    continuation = nil
-                }
-            }
+    private struct Passage {
+        let range: Range<Int>
+        let parts: [String]
+    }
+
+    /// Whole sentences up to about 400 characters, which the voice reads with a natural flow.
+    private static func passages(_ sentences: [String]) -> [Passage] {
+        var result = [Passage]()
+        var index = 0
+        while index < sentences.count {
+            let first = index
+            var length = 0
+            repeat {
+                length += max(1, sentences[index].count)
+                index += 1
+            } while index < sentences.count && length + sentences[index].count < 400
+            result.append(Passage(range: first..<index, parts: VoiceSession.chunks(sentences[first..<index].joined(separator: " "))))
         }
-        func finish(_ result: Result<Void, Error>) {
-            lock.withLock {
-                continuation?.resume(with: result)
-                continuation = nil
-            }
-        }
+        return result
     }
 }
 
@@ -162,7 +138,7 @@ final class Conversion {
     private(set) var chapter = 0
     private(set) var job: Task<Void, Never>?
 
-    func begin(_ book: LibraryBook, chapters: [Chapter], selected: [Int], voice: String, rate: Float, model: AppModel) {
+    func begin(_ book: LibraryBook, chapters: [Chapter], selected: [Int], voice: LocalVoice, model: AppModel) {
         guard job == nil, !selected.isEmpty else { return }
         source = book
         fraction = 0
@@ -170,11 +146,11 @@ final class Conversion {
         job = Task {
             defer { job = nil; source = nil }
             do {
-                let writer = SpeechWriter()
+                let writer = SpeechWriter(runtime: model.voices.runtime)
                 for (offset, index) in selected.enumerated() {
                     try Task.checkCancellation()
                     chapter = index + 1
-                    try await writer.render(chapters[index], voice: voice, rate: rate, to: narration.file(index)) {
+                    try await writer.render(chapters[index], voice: voice, to: narration.file(index)) {
                         self.fraction = (Double(offset) + $0) / Double(selected.count)
                     }
                     model.updateNarration(for: book)

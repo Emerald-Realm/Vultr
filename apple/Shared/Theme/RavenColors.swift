@@ -24,6 +24,8 @@ enum RavenColor {
     static let primary = dynamic(0x457CFA, 0x4C81FA)
     static let coverHighlight = dynamic(0x79A3FC, 0x88ADFC)
     static let primaryFaint = dynamic(0xF6F8FF, 0x00114D)
+    static let femaleVoice = dynamic(0xD546A4, 0xD546A4)
+    static let maleVoice = dynamic(0x168CC3, 0x168CC3)
 
     private static func dynamic(_ light: UInt32, _ dark: UInt32) -> Color {
         #if os(macOS)

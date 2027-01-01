@@ -272,23 +272,42 @@ class EbookRepository(
 
   /** Opens the listener's own file, or the unpacked copy of an earlier version when that file is gone. */
   internal suspend fun openBook(listed: SourceDocument): OpenBook = withContext(Dispatchers.IO) {
-    settleOldCopy(listed.id)
-    val document = dao.document(listed.id) ?: listed
-    synchronized(openBooks) { openBooks[document.id] } ?: run {
-      val format = DocumentFormat.valueOf(document.format)
+    synchronized(openBooks) { openBooks[listed.id] }?.takeIf { it.isCurrent() } ?: run {
       val book = try {
-        openOriginal(Uri.parse(document.sourceUri), format, document.title)
+        openOriginal(dao.document(listed.id) ?: listed)
       } catch (e: Exception) {
-        Logger.w(e, "The original of ${document.id} cannot be opened")
-        openOldCopy(document, format) ?: throw e
+        // The file may come back from the old copy, and a readable file does not wait for that.
+        settleOldCopy(listed.id)
+        val document = dao.document(listed.id) ?: listed
+        runCatching { openOriginal(document) }.getOrNull() ?: run {
+          Logger.w(e, "The original of ${document.id} cannot be opened")
+          openOldCopy(document, DocumentFormat.valueOf(document.format)) ?: throw e
+        }
       }
-      synchronized(openBooks) { openBooks[document.id] = book }
+      synchronized(openBooks) { openBooks[listed.id] = book }
       book
     }
   }
 
-  /** Drops the open book, so the next use looks at the listener's file again. */
-  internal fun closeBook(documentId: String) {
+  private fun openOriginal(document: SourceDocument): OpenBook =
+    openOriginal(Uri.parse(document.sourceUri), DocumentFormat.valueOf(document.format), document.title, readManifest(document.id)) { fresh ->
+      keepPositions(document.id, fresh)
+    }
+
+  /** Adds the chapters' positions to a list from an earlier version, so the book opens fast from now on. */
+  private fun keepPositions(
+    documentId: String,
+    fresh: DocumentManifest,
+  ) {
+    val saved = readManifest(documentId) ?: return
+    if (saved.edition == fresh.edition || saved.chapters.map { it.file } != fresh.chapters.map { it.file }) return
+    saveManifest(
+      documentId,
+      saved.copy(chapters = saved.chapters.zip(fresh.chapters) { old, new -> old.copy(parts = new.parts) }, edition = fresh.edition),
+    )
+  }
+
+  private fun closeBook(documentId: String) {
     synchronized(openBooks) { openBooks.remove(documentId) }
   }
 
@@ -370,7 +389,7 @@ class EbookRepository(
     document: SourceDocument,
     uri: Uri,
   ): Boolean = runCatching {
-    val book = openOriginal(uri, DocumentFormat.valueOf(document.format), document.title)
+    val book = openOriginal(document.copy(sourceUri = uri.toString()))
     val chapters = (readManifest(document.id) ?: book.manifest()).chapters
     chapters.isNotEmpty() && chapters.all { book.chapterHtml(it.file).isNotEmpty() }
   }.getOrDefault(false)
@@ -390,11 +409,13 @@ class EbookRepository(
     uri: Uri,
     format: DocumentFormat,
     title: String,
+    saved: DocumentManifest? = null,
+    onConverted: (DocumentManifest) -> Unit = {},
   ): OpenBook {
     fun stream() = checkNotNull(context.contentResolver.openInputStream(uri)) { "Cannot open file" }
     if (format != DocumentFormat.EPUB) {
       val book = DocumentConverter.convert(format, MemoryFiles(emptyMap()), ::stream, title)
-      return OpenBook(MemoryFiles(emptyMap())) { book }
+      return OpenBook(MemoryFiles(emptyMap()), isCurrent = { canRead(uri) }) { book }
     }
     val files = try {
       ZipFiles { ParcelFileDescriptor.AutoCloseInputStream(checkNotNull(context.contentResolver.openFileDescriptor(uri, "r"))).channel }
@@ -403,7 +424,9 @@ class EbookRepository(
       MemoryFiles.fromZip(stream())
     }
     check("META-INF/container.xml" in files) { "EPUB has no container.xml" }
-    return OpenBook(files) { DocumentConverter.convert(format, files, ::stream, title) }
+    return OpenBook(files, saved, isCurrent = { (files as? ZipFiles)?.isCurrent() ?: canRead(uri) }) {
+      Timing.measure("book.convert") { DocumentConverter.convert(format, files, ::stream, title) }.also { onConverted(it.manifest) }
+    }
   }
 
   private fun openOldCopy(
@@ -414,7 +437,8 @@ class EbookRepository(
     val files = FolderFiles(workDir(document.id))
     val rebuildable = format == DocumentFormat.EPUB && EpubRebuilder.canRebuild(workDir(document.id))
     if (!rebuildable && chapters.none { it.file in files }) return null
-    return OpenBook(files) {
+    // The listener's file is tried again each time the book opens.
+    return OpenBook(files, isCurrent = { false }) {
       check(rebuildable) { "The old copy has no such chapter" }
       DocumentConverter.convert(format, files, { error("EPUB is read from its files") }, document.title)
     }

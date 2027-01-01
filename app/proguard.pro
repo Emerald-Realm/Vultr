@@ -16,7 +16,3 @@
 -keepclassmembers class * extends com.sun.jna.Structure { public *; }
 -keep class * implements com.sun.jna.Callback { *; }
 -keep class voice.features.ebook.voices.PhononTTS { *; }
-
-# sherpa-onnx (Piper voices) reads its config fields and builds GeneratedAudio from native code,
-# by name.
--keep class com.k2fsa.sherpa.onnx.** { *; }

@@ -148,6 +148,11 @@ sealed interface Destination {
     }
 
     @Serializable
+    data object Captions : Compose {
+        override val trackingName: String get() = "Captions"
+    }
+
+    @Serializable
     data object EbookImportSettings : Compose {
         override val trackingName: String get() = "EbookImportSettings"
     }

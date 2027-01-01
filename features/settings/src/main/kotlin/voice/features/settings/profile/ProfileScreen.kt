@@ -106,7 +106,7 @@ private fun ProfileScreen(
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = RavenTheme.colors.bgMain,
-        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbar) },
+        snackbarHost = { voice.core.ui.RavenSnackbarHost(snackbar) },
         topBar = {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (viewState.interfaceMode == voice.core.data.InterfaceMode.MINIMAL) {

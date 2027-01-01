@@ -52,21 +52,16 @@ private struct FolderRow: View {
                     .font(RavenFont.font(12))
                     .foregroundStyle(RavenColor.icon)
             }
-            Menu {
+            PanelMenu(name: "More for \(folder.name)") {
                 #if os(macOS)
-                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
+                PanelRow(title: "Show in Finder", symbol: "folder") { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
                 #endif
-                Button("Remove from Raven", role: .destructive, action: remove)
-            } label: {
+                PanelRow(title: "Remove from Raven", symbol: "trash", role: .destructive, action: remove)
+            } label: { _ in
                 Image(systemName: "chevron.down").font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(RavenColor.subTitle).frame(width: 36, height: 36)
                     .background(RavenColor.bgTertiary, in: Circle())
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel("More for \(folder.name)")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)

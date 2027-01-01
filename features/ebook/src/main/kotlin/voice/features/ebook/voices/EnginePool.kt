@@ -50,7 +50,7 @@ class EnginePool(private val factory: SynthesizerFactory) {
 
   /** Loads the model for [voice] ahead of time, for example when the Make audiobook sheet opens. */
   fun warm(voice: SavedVoice) {
-    if (!factory.isInstalled(voice) || voice.modelId == VoiceCatalog.SYSTEM) return
+    if (!factory.isInstalled(voice)) return
     // A second request while the first still loads would load the model twice.
     synchronized(lock) {
       if (idle?.first == voice.modelId || !warming.add(voice.modelId)) return
@@ -78,7 +78,8 @@ class EnginePool(private val factory: SynthesizerFactory) {
 
   private fun take(voice: SavedVoice): Synthesizer? = synchronized(lock) {
     val (modelId, engine) = idle ?: return null
-    if (modelId != voice.modelId || !engine.useVoice(voice.voiceId)) return null
+    if (modelId != voice.modelId) return null
+    engine.useVoice(voice.voiceId)
     idle = null
     closeTimer?.cancel()
     engine

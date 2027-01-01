@@ -10,13 +10,14 @@ import voice.core.data.listening.ListeningProgress
 import voice.core.data.listening.displayBadge
 import voice.core.data.supportedAudioFormats
 import voice.features.ebook.voices.VoiceCatalog
+import voice.features.ebook.voices.VoiceModel
 
 /**
  * The Swift-facing entry point to Raven's shared logic. It only exposes plain Kotlin types
  * so SwiftUI code never depends on Room, DataStore or coroutine internals.
  */
 object RavenCore {
-    val voiceModels get() = VoiceCatalog.models
+    val voiceModel get() = VoiceModel
     val voiceProfiles get() = VoiceCatalog.voices
 
     fun sentences(text: String): List<String> = ReadingSentences.split(text)

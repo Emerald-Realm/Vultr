@@ -77,22 +77,37 @@ public object EpubChapters {
       if (only != null && only.whole) return ManifestChapter(title, only.path)
       // A joined chapter lives next to its first file, so the book's relative links to images
       // and style sheets still work.
-      val first = parts.first()
-      val firstHtml = read(first.path)
-      val body = bodyRange(firstHtml)
-      val text = StringBuilder(firstHtml.substring(0, body.first))
-      parts.forEach { part ->
-        val html = read(part.path)
-        part.start.parents.forEach { text.append(html, it.start, it.end) }
-        text.append(html, part.start.offset, part.end.offset)
-        part.end.parents.asReversed().forEach { text.append("</").append(it.name).append('>') }
-      }
-      text.append(firstHtml, body.last, firstHtml.length)
-      val dir = first.path.substringBeforeLast('/', "")
+      val dir = parts.first().path.substringBeforeLast('/', "")
       val path = (if (dir.isEmpty()) "" else "$dir/") + "raven_chapter_${index.toString().padStart(4, '0')}.html"
-      write(path, text.toString())
-      return ManifestChapter(title, path)
+      val places = parts.map { part ->
+        ChapterPart(
+          path = part.path,
+          start = part.start.offset,
+          end = part.end.offset,
+          reopen = part.start.parents.map { TagPlace(it.start, it.end) },
+          close = part.end.parents.asReversed().map { it.name },
+        )
+      }
+      write(path, join(places, read))
+      return ManifestChapter(title, path, places)
     }
+  }
+
+  /** The page of a chapter that is not one whole file. [read] gives the same text that [build] got. */
+  public fun join(
+    parts: List<ChapterPart>,
+    read: (String) -> String,
+  ): String {
+    val frame = read(parts.first().path)
+    val body = bodyRange(frame)
+    val text = StringBuilder(frame.substring(0, body.first))
+    parts.forEach { part ->
+      val html = if (part.path == parts.first().path) frame else read(part.path)
+      part.reopen.forEach { text.append(html, it.start, it.end) }
+      text.append(html, part.start, part.end)
+      part.close.forEach { text.append("</").append(it).append('>') }
+    }
+    return text.append(frame, body.last, frame.length).toString()
   }
 
   /** From just after the body's opening tag to the closing tag. */
@@ -210,4 +225,22 @@ public data class ManifestChapter(
   public val title: String,
   /** Path relative to the document's work directory. */
   public val file: String,
+  /** Where the chapter's text is in the book, for a chapter that is not one whole file. */
+  public val parts: List<ChapterPart> = emptyList(),
+)
+
+/** A piece of one file. [reopen] and [close] are the tags around the piece that a cut went through. */
+@Serializable
+public data class ChapterPart(
+  public val path: String,
+  public val start: Int,
+  public val end: Int,
+  public val reopen: List<TagPlace> = emptyList(),
+  public val close: List<String> = emptyList(),
+)
+
+@Serializable
+public data class TagPlace(
+  public val start: Int,
+  public val end: Int,
 )

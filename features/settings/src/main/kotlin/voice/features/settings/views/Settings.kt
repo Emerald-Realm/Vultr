@@ -19,7 +19,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -88,7 +87,7 @@ private fun Settings(
     Scaffold(
         containerColor = RavenTheme.colors.bgMain,
         snackbarHost = {
-            SnackbarHost(hostState = snackbarHostState)
+            voice.core.ui.RavenSnackbarHost(snackbarHostState)
         },
         topBar = {
             TopAppBar(
@@ -168,6 +167,7 @@ private fun Settings(
             SettingsSectionHeader("Reading", "library_mage_book_text_fill")
             SettingsSectionContent {
                 VoicesRow()
+                if (voice.features.ebook.captions.captionsAvailable) CaptionsRow()
                 SettingsRow(
                     label = "Book import",
                     trailing = SettingsRowTrailing.Forward,
@@ -492,5 +492,17 @@ private fun VoicesRow() {
         value = "${saved.size} of ${voice.features.ebook.voices.SavedVoices.MAX_SAVED}",
         trailing = SettingsRowTrailing.Forward,
         onClick = { graph.ebookNavigator.goTo(voice.navigation.Destination.Voices) },
+    )
+}
+
+@Composable
+private fun CaptionsRow() {
+    val graph = androidx.compose.runtime.remember { voice.core.common.rootGraphAs<voice.features.ebook.EbookGraph>() }
+    val states by graph.modelInstaller.states.collectAsState()
+    SettingsRow(
+        label = "Captions",
+        value = if (voice.features.ebook.captions.captionsInstalled(states)) "On" else "Off",
+        trailing = SettingsRowTrailing.Forward,
+        onClick = { graph.ebookNavigator.goTo(voice.navigation.Destination.Captions) },
     )
 }

@@ -23,8 +23,6 @@ dependencies {
   // Live captions read the audio file with the same file readers as the player.
   implementation(libs.media3.exoplayer)
   implementation(libs.media3.inspector)
-  // sherpa-onnx 1.13.8 (Apache 2.0) runs the Piper voices. Its native libraries are in jniLibs.
-  implementation(files("libs/sherpa-onnx-1.13.8.jar"))
 
   testImplementation(libs.bundles.testing.jvm)
 }

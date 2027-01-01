@@ -36,8 +36,8 @@ if [[ -d "$BIN/ZIPFoundation_ZIPFoundation.bundle" ]]; then
 fi
 sed -e 's/$(EXECUTABLE_NAME)/Raven/' \
     -e 's/$(PRODUCT_BUNDLE_IDENTIFIER)/io.github.emeraldrealm.raven.preview/' \
-    -e 's/$(MARKETING_VERSION)/1.9/' \
-    -e 's/$(CURRENT_PROJECT_VERSION)/8/' Info.plist > "$APP/Contents/Info.plist"
+    -e 's/$(MARKETING_VERSION)/1.10/' \
+    -e 's/$(CURRENT_PROJECT_VERSION)/9/' Info.plist > "$APP/Contents/Info.plist"
 cp Resources/Raven.icns "$APP/Contents/Resources/Raven.icns"
 plutil -replace CFBundleIconFile -string Raven "$APP/Contents/Info.plist"
 scripts/embed-voices.sh "$PWD/$APP/Contents"

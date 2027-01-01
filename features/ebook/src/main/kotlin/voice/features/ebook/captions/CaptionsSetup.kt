@@ -3,12 +3,9 @@ package voice.features.ebook.captions
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,11 +17,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -46,15 +43,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import voice.core.common.rootGraphAs
 import voice.core.ui.RavenTheme
 import voice.features.ebook.EbookGraph
-import voice.features.ebook.IconAction
+import voice.features.ebook.RavenScreen
+import voice.features.ebook.ScreenHeader
 import voice.features.ebook.formatBytes
+import voice.features.ebook.voices.DownloadedRow
 import voice.features.ebook.voices.ModelState
 import kotlin.math.PI
 import kotlin.math.pow
 import kotlin.math.sin
-import voice.core.ui.R as UiR
 
 /** Shown until the words are ahead of the voice. A very short wait shows nothing, so it does not flash. */
 @Composable
@@ -169,35 +168,60 @@ internal fun CaptionsSetup(
   }
 }
 
-/** Frees the space that captions use. It stands with the other downloads, under Voices. */
+/** Captions in Settings: the download before it is there, and the space it uses afterwards. */
 @Composable
-internal fun CaptionsStorageCard(graph: EbookGraph) {
+fun CaptionsScreen() {
+  val graph = remember { rootGraphAs<EbookGraph>() }
+  val installer = graph.modelInstaller
+  val state = installer.states.collectAsState().value[CaptionModel.id] ?: ModelState.NotInstalled
+  RavenScreen {
+    ScreenHeader("Captions", onBack = { graph.ebookNavigator.goBack() })
+    if (state == ModelState.Installed) {
+      CaptionsReady(graph, Modifier.weight(1f))
+    } else {
+      CaptionsSetup(
+        state = state,
+        onInstall = { installer.install(CaptionModel) },
+        onCancel = { installer.cancel(CaptionModel.id) },
+        modifier = Modifier.fillMaxWidth().weight(1f),
+      )
+    }
+  }
+}
+
+@Composable
+private fun CaptionsReady(
+  graph: EbookGraph,
+  modifier: Modifier,
+) {
   val scope = rememberCoroutineScope()
   var saved by remember { mutableLongStateOf(0L) }
   LaunchedEffect(Unit) { saved = graph.captionStore.sizeBytes() }
-  Surface(
-    modifier = Modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(12.dp),
-    color = RavenTheme.colors.bgMain,
-    border = BorderStroke(1.dp, RavenTheme.colors.borderAvg),
+  Column(
+    modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    Row(Modifier.padding(start = 16.dp, top = 12.dp, end = 4.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-      Column(Modifier.weight(1f)) {
-        Text("Captions", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = RavenTheme.colors.title)
-        Spacer(Modifier.height(2.dp))
-        Text(
-          "${formatBytes(CaptionModel.installedSizeBytes + saved)} with the text of your books",
-          fontSize = 13.sp,
-          color = RavenTheme.colors.caption,
-        )
-      }
-      IconAction(UiR.drawable.ic_mage_trash, "Remove captions and their text") {
+    VoiceWave(Modifier.padding(top = 24.dp).width(200.dp).height(72.dp))
+    Text("Captions are ready", Modifier.padding(top = 20.dp), fontSize = 22.sp, fontWeight = FontWeight.Medium, color = RavenTheme.colors.title)
+    Text(
+      "Play an audiobook and tap Captions in the player to read the narrator's words.",
+      Modifier.padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 28.dp),
+      fontSize = 14.sp,
+      lineHeight = 20.sp,
+      textAlign = TextAlign.Center,
+      color = RavenTheme.colors.support,
+    )
+    DownloadedRow(
+      title = "Captions on this phone",
+      detail = "${formatBytes(CaptionModel.installedSizeBytes + saved)} with the text of your books",
+      removeLabel = "Remove captions and their text",
+      onRemove = {
         scope.launch {
-          // The text goes first: this card closes, and its scope with it, when the model is gone.
+          // The text goes first: this view closes, and its scope with it, when the model is gone.
           graph.captionSession.clear()
           graph.modelInstaller.remove(CaptionModel.id)
         }
-      }
-    }
+      },
+    )
   }
 }

@@ -16,6 +16,8 @@ data class DocumentManifest(
   val description: String? = null,
   /** Older manifests listed EPUB files instead of the book's table of contents. */
   val version: Int = 1,
+  /** The edition of the file that the chapters' positions belong to. */
+  val edition: Long? = null,
 ) {
   companion object {
     const val CURRENT_VERSION = 2
@@ -78,6 +80,11 @@ internal object DocumentConverter {
     .replace(Regex("<script\\b[^>]*>.*?</script>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), "")
     .replace(Regex("\\son\\w+\\s*=\\s*(\"[^\"]*\"|'[^']*')", RegexOption.IGNORE_CASE), "")
 
+  fun fileText(
+    files: BookFiles,
+    path: String,
+  ): String = stripScripts(files.read(path)?.toString(Charsets.UTF_8).orEmpty())
+
   fun paragraphsToHtml(paragraphs: List<String>): String = paragraphs
     .filter { it.isNotBlank() }
     .joinToString("") { "<p>${escape(it.trim())}</p>" }
@@ -104,11 +111,11 @@ internal object DocumentConverter {
       val chapters = EpubChapters.build(
         spine = spine,
         toc = toc,
-        read = { path -> cleaned.getOrPut(path) { stripScripts(text(path).orEmpty()) } },
+        read = { path -> cleaned.getOrPut(path) { fileText(files, path) } },
         write = { path, html -> joined[path] = html },
       )
       val cover = opf.coverHref?.let { EpubChapters.resolve(opfDir, it) }?.takeIf { it in files }
-      val manifest = DocumentManifest(opf.title, opf.author, chapters, cover, opf.description, version = DocumentManifest.CURRENT_VERSION)
+      val manifest = DocumentManifest(opf.title, opf.author, chapters, cover, opf.description, DocumentManifest.CURRENT_VERSION, files.edition)
       return ConvertedBook(manifest, joined)
     }
 
@@ -189,7 +196,17 @@ internal object DocumentConverter {
       var currentTitle: String? = null
       val body = StringBuilder()
       var paragraph = StringBuilder()
+      var formatted = StringBuilder()
+      var italic = false
+      var bold = false
       var style: String? = null
+      fun isOn() = parser.getAttributeValue(null, "w:val") !in listOf("0", "false", "off")
+      fun append(text: String) {
+        paragraph.append(text)
+        val open = (if (bold) "<b>" else "") + (if (italic) "<i>" else "")
+        val close = (if (italic) "</i>" else "") + (if (bold) "</b>" else "")
+        formatted.append(open).append(escape(text)).append(close)
+      }
       fun flushChapter() {
         if (body.isNotBlank() || currentTitle != null) {
           chapters += TextChapter(currentTitle ?: "Chapter ${chapters.size + 1}", body.toString(), isHtml = false)
@@ -201,12 +218,19 @@ internal object DocumentConverter {
           XmlPullParser.START_TAG -> when (parser.name) {
             "w:p" -> {
               paragraph = StringBuilder()
+              formatted = StringBuilder()
               style = null
             }
             "w:pStyle" -> style = parser.getAttributeValue(null, "w:val")
-            "w:t" -> paragraph.append(parser.nextText())
-            "w:tab" -> paragraph.append(' ')
-            "w:br" -> paragraph.append('\n')
+            "w:r" -> {
+              italic = false
+              bold = false
+            }
+            "w:i" -> italic = isOn()
+            "w:b" -> bold = isOn()
+            "w:t" -> append(parser.nextText())
+            "w:tab" -> append(" ")
+            "w:br" -> append("\n")
           }
           XmlPullParser.END_TAG -> if (parser.name == "w:p") {
             val text = paragraph.toString().trim()
@@ -217,8 +241,8 @@ internal object DocumentConverter {
                 flushChapter()
                 currentTitle = text
               }
-              style?.startsWith("Heading", ignoreCase = true) == true -> body.append("<h2>${escape(text)}</h2>")
-              else -> body.append("<p>${escape(text)}</p>")
+              style?.startsWith("Heading", ignoreCase = true) == true -> body.append("<h2>${formatted.trim()}</h2>")
+              else -> body.append("<p>${formatted.trim()}</p>")
             }
           }
         }

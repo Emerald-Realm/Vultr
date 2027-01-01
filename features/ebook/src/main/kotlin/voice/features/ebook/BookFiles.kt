@@ -15,7 +15,12 @@ internal interface BookFiles {
   operator fun contains(path: String): Boolean
 
   fun read(path: String): ByteArray?
+
+  /** Tells one edition of a book from another by its file names and sizes. Null when that is not known. */
+  val edition: Long? get() = null
 }
+
+private fun editionOf(sizes: Map<String, Long>): Long = sizes.entries.sumOf { (name, size) -> name.hashCode() * 31L + size }
 
 /** The unpacked copy that earlier versions of Raven made at import. Used only when the original is gone. */
 internal class FolderFiles(folder: File) : BookFiles {
@@ -34,6 +39,8 @@ internal class MemoryFiles(private val entries: Map<String, ByteArray>) : BookFi
   override fun contains(path: String): Boolean = path in entries
 
   override fun read(path: String): ByteArray? = entries[path]
+
+  override val edition: Long get() = editionOf(entries.mapValues { it.value.size.toLong() })
 
   companion object {
     fun fromZip(input: InputStream): MemoryFiles = ZipInputStream(input).use { zip ->
@@ -72,6 +79,11 @@ internal class ZipFiles(private val open: () -> FileChannel) : BookFiles {
   }
 
   override fun contains(path: String): Boolean = path in entries
+
+  override val edition: Long get() = editionOf(entries.mapValues { it.value.size })
+
+  /** False when the file is gone or was replaced. */
+  fun isCurrent(): Boolean = runCatching { open().use { it.size() == length } }.getOrDefault(false)
 
   override fun read(path: String): ByteArray? {
     val entry = entries[path] ?: return null

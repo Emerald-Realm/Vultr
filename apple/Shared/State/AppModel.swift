@@ -141,6 +141,15 @@ final class AppModel {
         #endif
     }
 
+    func sortFacts(_ book: LibraryBook) -> SortFacts {
+        #if os(macOS)
+        let details = player.info.details(book)
+        return SortFacts(title: details.title, author: details.author, year: details.year, opened: player.marks[book.url.path]?.updated, added: book.added)
+        #else
+        return SortFacts(title: book.title, opened: player.marks[book.url.path]?.updated, added: book.added)
+        #endif
+    }
+
     func open(_ book: LibraryBook) {
         #if os(macOS)
         show(.details(book))
@@ -166,6 +175,7 @@ final class AppModel {
     init() {
         LibraryLayout.migrate(in: .standard)
         ArtworkStyle.migrate(in: .standard)
+        LibrarySort.migrate(in: .standard)
         let stored = UserDefaults.standard.string(forKey: Keys.selection)
         let mode = UserDefaults.standard.string(forKey: PreferenceKey.libraries).flatMap(LibraryMode.init) ?? .audio
         selection = mode == .ebooks || (mode == .remember && stored == AppDestination.ebooks.rawValue) ? .ebooks : .audio

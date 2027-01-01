@@ -38,7 +38,7 @@ struct BookEditor: View {
             HStack(spacing: 12) {
                 Text("Saved locally in Raven.").foregroundStyle(RavenColor.icon).font(RavenFont.font(14))
                 Spacer()
-                Button("Cancel") { dismiss() }.buttonStyle(RavenButton()).keyboardShortcut(.cancelAction)
+                CancelButton { dismiss() }
                 Button("Save") {
                     do {
                         try model.player.info.save(draft, for: book, cover: cover)
@@ -48,7 +48,7 @@ struct BookEditor: View {
                     .disabled(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .padding(24).frame(width: 560).ravenPresentation()
+        .padding(24).frame(width: 560).panelHost().ravenPresentation()
         .sheet(item: $lookup) { kind in
             BookLookupSheet(kind: kind, title: BookLookup.cleanTitle(draft.title), author: draft.author,
                             description: $draft.summary, cover: $cover)
@@ -77,19 +77,18 @@ struct BookEditor: View {
             }
             .frame(width: book.isAudio ? 100 : 75, height: 100)
             .clipShape(RoundedRectangle(cornerRadius: 8))
-            Menu {
-                Button("Choose image…") { importing = true }
-                Button("Find online…") { lookup = .cover }
-                Divider()
-                Button("Restore original") { cover = .original }
-            } label: {
+            PanelMenu(name: "Change cover") {
+                PanelRow(title: "Choose image…", symbol: "photo") { importing = true }
+                PanelRow(title: "Find online…", symbol: "magnifyingglass") { lookup = .cover }
+                PanelRow(title: "Restore original", symbol: "arrow.counterclockwise") { cover = .original }
+            } label: { _ in
                 HStack(spacing: 6) {
                     Text("Change cover")
                     Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold))
                 }
                 .font(RavenFont.font(14, .semibold)).foregroundStyle(RavenColor.primary)
-                .frame(minHeight: 30).contentShape(Rectangle())
-            }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .frame(minHeight: 30)
+            }.fixedSize()
         }
     }
 }

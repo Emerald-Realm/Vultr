@@ -92,18 +92,18 @@ struct BookDetailsScreen: View {
             BookPageHeader(title: "Book details") {
                 Button { editing = true } label: { Label("Edit book", systemImage: "pencil") }
                     .buttonStyle(RavenButton(compact: true)).disabled(!loaded)
-                Menu {
+                PanelMenu(name: "Book actions") {
                     if mark?.completed != true {
-                        Button("Mark as completed") { player.setCompleted(book, true) }
+                        PanelRow(title: "Mark as completed", symbol: "checkmark.circle") { player.setCompleted(book, true) }
                     }
                     if mark != nil {
-                        Button("Mark as not started") { player.setCompleted(book, false) }
+                        PanelRow(title: "Mark as not started", symbol: "arrow.counterclockwise") { player.setCompleted(book, false) }
                     }
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([book.url]) }
-                } label: {
+                    PanelRow(title: "Show in Finder", symbol: "folder") { NSWorkspace.shared.activateFileViewerSelecting([book.url]) }
+                } label: { _ in
                     Image(systemName: "chevron.down").font(.system(size: 14, weight: .semibold))
                         .frame(width: 34, height: 34).background(RavenColor.bgStyle, in: Circle())
-                }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).accessibilityLabel("Book actions")
+                }
             }
             GeometryReader { area in
                 let wide = area.size.width >= 748 && area.size.height >= 325

@@ -2,7 +2,6 @@ package voice.features.playbackScreen.view
 
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -52,7 +51,7 @@ internal fun BookPlayView(
   val speedText = formatSpeed(viewState.playbackSpeed)
   Scaffold(
     snackbarHost = {
-      SnackbarHost(hostState = snackbarHostState)
+      voice.core.ui.RavenSnackbarHost(snackbarHostState)
     },
     topBar = {
       BookPlayAppBar(

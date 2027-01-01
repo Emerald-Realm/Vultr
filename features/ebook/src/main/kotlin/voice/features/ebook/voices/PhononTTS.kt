@@ -1,4 +1,5 @@
-// Copied from github.com/gradium-ai/xn-ptts (android/PhononTTS.kt, commit c81eca4), MIT OR Apache-2.0.
+// From github.com/gradium-ai/xn-ptts (android/PhononTTS.kt, v0.10.2), MIT OR Apache-2.0. Raven adds
+// fork(), which needs the library that scripts/build_phonon.sh makes.
 // Phonon text to speech for Android: a Kotlin wrapper over libptts_ffi.so (see README.md), called
 // through JNA. Copy this file into your app and change the package to yours.
 package voice.features.ebook.voices
@@ -18,9 +19,15 @@ import com.sun.jna.Structure
  * @param modelDir a checkpoint folder: `tokenizer.json`, the weights and the voices.
  * @param lang how to normalize text: `en`, `fr`, `de`, `es`, `pt`, or `none` to read it as written.
  */
-internal class PhononTTS(modelDir: String, lang: String) : AutoCloseable {
-    private var handle: Pointer? =
-        lib.ptts_new(modelDir, 0, lang) ?: throw IllegalStateException(lib.ptts_last_error(null))
+internal class PhononTTS private constructor(private var handle: Pointer?) : AutoCloseable {
+    constructor(modelDir: String, lang: String) : this(
+        lib.ptts_new(modelDir, 0, lang) ?: throw IllegalStateException(lib.ptts_last_error(null)),
+    )
+
+    /** A second speaker on the same loaded model, for use from another thread at the same time. */
+    fun fork() = PhononTTS(
+        lib.ptts_fork(open()) ?: throw IllegalStateException(lib.ptts_last_error(null)),
+    )
 
     private var onAudio: (FloatArray) -> Boolean = { true }
 
@@ -118,6 +125,7 @@ internal class PhononTTS(modelDir: String, lang: String) : AutoCloseable {
     @Suppress("FunctionName")
     private interface Lib : Library {
         fun ptts_new(dir: String, unit: Int, lang: String): Pointer?
+        fun ptts_fork(h: Pointer): Pointer?
         fun ptts_speak(h: Pointer, text: String, cb: FrameFn, user: Pointer?, out: Result): Byte
         fun ptts_voices(h: Pointer): Pointer
         fun ptts_set_voice(h: Pointer, name: String): Byte

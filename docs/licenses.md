@@ -31,7 +31,7 @@ Raven is built with open-source libraries including, among others:
 
 ## Voice models
 
-Voice models are not part of the app; you download them in Settings › Voices.
+The voices are not part of the app. You download them in Settings › Voices.
 
 - Phonon 31M English and its voices by Gradium (Apache License 2.0). The voice samples inside the app were made with this model.
 

@@ -86,8 +86,9 @@ class BookOverviewViewModelTest {
                 .launchMolecule(RecompositionMode.Immediate) {
                     viewModel.state()
                 }.test {
-                    awaitItem() shouldBe BookOverviewViewState.Loading
-                    val initial = awaitItem()
+                    var initial = awaitItem()
+                    initial.isLoading shouldBe true
+                    while (BookOverviewCategory.CURRENT !in initial.books) initial = awaitItem()
                     val initialCurrentItem = initial.currentBook(currentBook.id)
                     val initialOtherItem = initial.currentBook(otherBook.id)
                     val initialKeys =

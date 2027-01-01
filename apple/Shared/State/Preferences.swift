@@ -9,6 +9,7 @@ enum PreferenceKey {
     static let formats = "raven.formats"
     static let columns = "raven.columns"
     static let sort = "raven.sort"
+    static let sortReversed = "raven.sort.reversed"
     static let layout = "raven.layout"
     static let artworkEnabled = "raven.artwork.enabled"
     static let artworkStyle = "raven.artwork.style"
@@ -72,7 +73,71 @@ enum LibraryLayout: String, CaseIterable, Identifiable {
 }
 
 enum LibrarySort: String, CaseIterable {
-    case recent = "Recent", added = "Date added", title = "Title A–Z", reverse = "Title Z–A"
+    case recent = "Recent", added = "Date added", title = "Title", author = "Author", published = "Publishing date"
+
+    /// Author and publishing date come from the files, which only the Mac app reads.
+    static var choices: [LibrarySort] {
+        #if os(macOS)
+        allCases
+        #else
+        [.recent, .added, .title]
+        #endif
+    }
+
+    var readsFiles: Bool { self == .author || self == .published }
+
+    func direction(reversed: Bool) -> String {
+        switch self {
+        case .title, .author: reversed ? "Z to A" : "A to Z"
+        case .recent, .added, .published: reversed ? "Oldest first" : "Newest first"
+        }
+    }
+
+    /// "Title A–Z" and "Title Z–A" were two choices before the order became its own.
+    static func migrate(in defaults: UserDefaults) {
+        guard let old = defaults.string(forKey: PreferenceKey.sort), old.hasPrefix("Title ") else { return }
+        defaults.set(old.hasSuffix("Z–A"), forKey: PreferenceKey.sortReversed)
+        defaults.set(LibrarySort.title.rawValue, forKey: PreferenceKey.sort)
+    }
+}
+
+/// What a book is sorted by.
+struct SortFacts {
+    var title = ""
+    var author = ""
+    var year = ""
+    var opened: Date?
+    var added = Date.distantPast
+}
+
+extension LibrarySort {
+    func arrange<Book>(_ books: [Book], reversed: Bool, facts: (Book) -> SortFacts) -> [Book] {
+        books.map { ($0, facts($0)) }.sorted { precedes($0.1, $1.1, reversed: reversed) }.map(\.0)
+    }
+
+    private func precedes(_ a: SortFacts, _ b: SortFacts, reversed: Bool) -> Bool {
+        let titles = a.title.localizedStandardCompare(b.title)
+        switch self {
+        case .title: return titles == (reversed ? .orderedDescending : .orderedAscending)
+        case .author: return precedes(a.author, b.author, reversed: reversed, tie: titles) { $0.localizedStandardCompare($1) }
+        case .published: return precedes(a.year, b.year, reversed: !reversed, tie: titles) { $0.compare($1, options: .numeric) }
+        case .added: return precedes(a.added, b.added, reversed: !reversed, tie: titles) { $0.compare($1) }
+        case .recent: return precedes(a.opened, b.opened, reversed: !reversed, tie: titles) { $0.compare($1) }
+        }
+    }
+
+    /// Books without the detail come last in both orders.
+    private func precedes<Value>(_ a: Value?, _ b: Value?, reversed: Bool, tie: ComparisonResult,
+                                 compare: (Value, Value) -> ComparisonResult) -> Bool {
+        func known(_ value: Value?) -> Value? { (value as? String)?.isEmpty == true ? nil : value }
+        guard let x = known(a), let y = known(b) else {
+            if (known(a) == nil) == (known(b) == nil) { return tie == .orderedAscending }
+            return known(a) != nil
+        }
+        let order = compare(x, y)
+        if order == .orderedSame { return tie == .orderedAscending }
+        return order == (reversed ? .orderedDescending : .orderedAscending)
+    }
 }
 
 /// How covers look in every layout, in book details and in the player.

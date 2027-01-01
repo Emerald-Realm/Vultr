@@ -6,6 +6,7 @@ package voice.features.ebook
  */
 internal object ReaderHtml {
 
+  // The reader's top and bottom bars float over the page, so the text stays clear of them.
   private const val TOP_BAR_PX = 64
   private const val BOTTOM_BAR_PX = 88
 
@@ -16,17 +17,9 @@ internal object ReaderHtml {
     startFraction: Float,
     nextTitle: String? = null,
   ): String {
-    val theme = when (settings.theme) {
-      ReaderTheme.System -> if (darkSystem) ReaderTheme.Dark else ReaderTheme.Light
-      else -> settings.theme
-    }
-    val css = css(settings, theme)
-    val script = PLACE_SCRIPT + "\n" + script(settings.layout, startFraction) + "\n" + HIGHLIGHT_SCRIPT + "\n" + READ_FROM_HERE_SCRIPT
-    val footer = if (settings.layout == ReaderLayout.Scroll && nextTitle != null) {
-      "<div id=\"raven-next\"><span>Swipe up for the next chapter</span><b>${DocumentConverter.escape(nextTitle)}</b></div>"
-    } else {
-      ""
-    }
+    val css = css(settings, darkSystem, titlePage = nextTitle != null)
+    val script = PLACE_SCRIPT + "\n" + GLIDE + "\n" + script(settings.layout, startFraction) + "\n" + HIGHLIGHT_SCRIPT + "\n" + READ_FROM_HERE_SCRIPT
+    val footer = nextTitle?.let { "<div id=\"raven-next\"><span>Next chapter</span><b>${DocumentConverter.escape(it)}</b></div>" }.orEmpty()
     val headClose = Regex("</head>", RegexOption.IGNORE_CASE)
     val bodyClose = Regex("</body>", RegexOption.IGNORE_CASE)
     var html = chapterHtml
@@ -39,33 +32,49 @@ internal object ReaderHtml {
     return html
   }
 
+  private fun theme(
+    settings: ReadingSettings,
+    darkSystem: Boolean,
+  ): ReaderTheme = when (settings.theme) {
+    ReaderTheme.System -> if (darkSystem) ReaderTheme.Dark else ReaderTheme.Light
+    else -> settings.theme
+  }
+
+  /** With "System", the page has the same background as the app around it. */
+  fun background(
+    settings: ReadingSettings,
+    darkSystem: Boolean,
+  ): String = if (settings.theme == ReaderTheme.System && darkSystem) "#00030a" else theme(settings, darkSystem).background
+
   private fun css(
     settings: ReadingSettings,
-    theme: ReaderTheme,
+    darkSystem: Boolean,
+    titlePage: Boolean,
   ): String {
-    // With "System", the page has the same background as the app around it.
-    val background = if (settings.theme == ReaderTheme.System && theme == ReaderTheme.Dark) "#00030a" else theme.background
-    // In scroll mode the reader's top and bottom bars float over the page, so the text starts
-    // below the top bar and can scroll fully above the bottom bar.
-    val scrolling = settings.layout == ReaderLayout.Scroll
-    val topInset = if (scrolling) TOP_BAR_PX else 0
-    val bottomInset = if (scrolling) BOTTOM_BAR_PX else 0
+    val theme = theme(settings, darkSystem)
+    val background = background(settings, darkSystem)
     val font = if (settings.fontFamily == ReaderFont.Original) "" else "font-family: ${settings.fontFamily.css} !important;"
     val paged = settings.layout == ReaderLayout.Paged
     // Column width plus gap equals the screen width, so one page turn is one screen.
     val horizontal = settings.horizontalPaddingDp * 2
     return """
-      html { background: ${background} !important; }
+      html { background: ${background} !important; ${if (paged) PAGED_ROOT else "height: auto !important;"} }
       html, body { margin: 0 !important; padding: 0 !important; }
       body {
         background: ${background} !important;
         color: ${theme.text} !important;
         font-size: ${settings.fontSizeSp}px !important;
         line-height: ${settings.lineHeight} !important;
-        padding: ${settings.verticalPaddingDp + topInset}px ${settings.horizontalPaddingDp}px ${settings.verticalPaddingDp + bottomInset}px ${settings.horizontalPaddingDp}px !important;
+        padding: ${settings.verticalPaddingDp + TOP_BAR_PX}px ${settings.horizontalPaddingDp}px ${settings.verticalPaddingDp + BOTTOM_BAR_PX}px ${settings.horizontalPaddingDp}px !important;
         box-sizing: border-box !important;
         overflow-wrap: break-word;
-        ${if (paged) "height: 100vh !important; column-width: calc(100vw - ${horizontal}px); column-gap: ${horizontal}px; column-fill: auto; overflow: hidden;" else ""}
+        ${
+      if (paged) {
+        "height: 100vh !important; column-width: calc(100vw - ${horizontal}px); column-gap: ${horizontal}px; column-fill: auto; overflow: hidden !important;"
+      } else {
+        "height: auto !important; min-height: 100vh !important; overflow: visible !important;"
+      }
+    }
       }
       body * { color: inherit !important; background-color: transparent !important; line-height: inherit !important; $font }
       p, li, blockquote, div { text-align: ${settings.alignment.css} !important; }
@@ -73,9 +82,32 @@ internal object ReaderHtml {
       img, svg, video { max-width: 100% !important; height: auto !important; }
       a { color: inherit !important; }
       ::highlight(raven) { background-color: rgba(255, 193, 7, 0.38); }
-      #raven-next { margin: 48px 0 24px 0 !important; padding: 20px 0 !important; text-align: center !important; opacity: 0.6; font-family: sans-serif !important; font-size: 14px !important; }
-      #raven-next span, #raven-next b { display: block !important; text-align: center !important; }
-      #raven-next b { margin-top: 4px !important; font-size: 16px !important; }
+      ${if (titlePage) titlePageCss(settings, theme, background, font, paged) else ""}
+    """.trimIndent()
+  }
+
+  /**
+   * A full screen between two chapters. In Scroll, a swipe that goes past the end of the text
+   * glides onto it (see [GLIDE]).
+   */
+  private fun titlePageCss(
+    settings: ReadingSettings,
+    theme: ReaderTheme,
+    background: String,
+    font: String,
+    paged: Boolean,
+  ): String {
+    return """
+      ${if (paged) "#raven-next.shown { visibility: visible !important; }" else ""}
+      #raven-next {
+        ${if (paged) "position: fixed; inset: 0; visibility: hidden;" else ""}
+        box-sizing: border-box; width: 100%; height: 100vh; overflow: hidden;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+        padding: ${TOP_BAR_PX}px ${settings.horizontalPaddingDp + 12}px ${BOTTOM_BAR_PX}px;
+        background: $background; color: ${theme.text}; text-align: center; user-select: none; -webkit-user-select: none;
+      }
+      #raven-next span { font: 13px sans-serif; opacity: 0.65; }
+      #raven-next b { font-weight: normal; font-size: ${settings.fontSizeSp * 1.5}px; line-height: 1.3; text-wrap: balance; overflow-wrap: anywhere; $font }
     """.trimIndent()
   }
 
@@ -85,79 +117,93 @@ internal object ReaderHtml {
   ): String = if (layout == ReaderLayout.Paged) {
     """
       (function() {
-        var body = document.body;
-        function pages() { return Math.max(1, Math.round(body.scrollWidth / window.innerWidth)); }
-        function page() { return Math.round(body.scrollLeft / window.innerWidth); }
+        var body = document.body, next = document.getElementById('raven-next'), onTitle = false;
+        if (next) document.documentElement.appendChild(next);
+        // window.innerWidth is a whole number. The difference would push the text to the side page by page.
+        function width() { return body.getBoundingClientRect().width; }
+        function pages() { return Math.max(1, Math.round(body.scrollWidth / width())); }
+        function page() { return Math.round(body.scrollLeft / width()); }
+        function title(shown) {
+          onTitle = shown && !!next;
+          if (next) next.classList.toggle('shown', onTitle);
+        }
         window.ravenReveal = function(rect) {
-          var p = Math.floor((rect.left + body.scrollLeft) / window.innerWidth);
+          title(false);
+          var p = Math.floor((rect.left + body.scrollLeft) / width());
           if (p !== page()) go(p);
         };
         function go(p) {
-          body.scrollLeft = p * window.innerWidth;
+          body.scrollLeft = p * width();
           report();
+        }
+        function forward() {
+          if (page() < pages() - 1) go(page() + 1);
+          else if (next && !onTitle) { title(true); report(); }
+          else Raven.nextChapter();
+        }
+        function back() {
+          if (onTitle) { title(false); report(); }
+          else if (page() > 0) go(page() - 1);
+          else Raven.previousChapter();
         }
         var place = ravenPlace(
           function(r) { return r.right <= 0; },
-          function() { return body.scrollLeft / Math.max(1, body.scrollWidth - window.innerWidth); },
+          function() { return body.scrollLeft / Math.max(1, body.scrollWidth - width()); },
           function(value, rect) {
-            if (rect) body.scrollLeft = Math.floor((rect.left + body.scrollLeft) / window.innerWidth) * window.innerWidth;
-            else body.scrollLeft = Math.round(value * (pages() - 1)) * window.innerWidth;
+            if (rect) body.scrollLeft = Math.floor((rect.left + body.scrollLeft) / width()) * width();
+            else body.scrollLeft = Math.round(value * (pages() - 1)) * width();
+            title(value >= 1);
           });
-        function report() { place.report(page() >= pages() - 1); }
-        window.addEventListener('load', function() { place.show($startFraction); report(); });
+        function report() { place.report(page() >= pages() - 1, onTitle); }
+        $OPENING
         window.addEventListener('resize', function() { place.restore(); });
         var sx = 0, sy = 0, st = 0;
         document.addEventListener('touchstart', function(e) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now(); }, {passive: true});
         document.addEventListener('touchend', function(e) {
           var dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
           if (Date.now() - st > 700) return;
-          var forward = null;
-          if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) forward = dx < 0;
-          else if (Math.abs(dy) > 90 && Math.abs(dy) > 2 * Math.abs(dx)) forward = dy < 0;
-          if (forward === true) { if (page() < pages() - 1) go(page() + 1); else Raven.nextChapter(); }
-          if (forward === false) { if (page() > 0) go(page() - 1); else Raven.previousChapter(); }
+          if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) { if (dx < 0) forward(); else back(); }
+          else if (Math.abs(dy) > 90 && Math.abs(dy) > 2 * Math.abs(dx)) { if (dy < 0) forward(); else back(); }
         }, {passive: true});
 
         document.addEventListener('click', function(e) {
           var x = e.clientX / window.innerWidth;
-          if (x < 0.3) { if (page() > 0) go(page() - 1); else Raven.previousChapter(); }
-          else if (x > 0.7) { if (page() < pages() - 1) go(page() + 1); else Raven.nextChapter(); }
-          else Raven.toggleControls();
+          if (x < 0.3) back(); else if (x > 0.7) forward(); else Raven.toggleControls();
         });
       })();
     """.trimIndent()
   } else {
     """
       (function() {
-        function max() { return Math.max(1, document.documentElement.scrollHeight - window.innerHeight); }
+        var next = document.getElementById('raven-next');
+        if (next) document.documentElement.appendChild(next);
+        function end() { return Math.max(0, document.documentElement.scrollHeight - window.innerHeight); }
+        function textEnd() { return next ? Math.max(0, document.body.offsetHeight - window.innerHeight) : end(); }
+        function onTitle() { return !!next && window.scrollY > textEnd() + window.innerHeight / 2; }
         window.ravenReveal = function(rect) {
-          if (rect.top < 90 || rect.bottom > window.innerHeight - 110) window.scrollBy({ top: rect.top - window.innerHeight / 3, behavior: 'smooth' });
+          if (rect.top < 90 || rect.bottom > window.innerHeight - 110) {
+            window.scrollTo({ top: Math.min(textEnd(), window.scrollY + rect.top - window.innerHeight / 3), behavior: 'smooth' });
+          }
         };
         // The first line that is fully below the reader's top bar.
         var place = ravenPlace(
           function(r) { return r.top < $TOP_BAR_PX - 1; },
-          function() { return Math.min(1, window.scrollY / max()); },
+          function() { return Math.min(1, window.scrollY / Math.max(1, textEnd())); },
           function(value, rect) {
-            if (rect) window.scrollBy(0, rect.top - $TOP_BAR_PX); else window.scrollTo(0, value * max());
+            if (rect) window.scrollTo(0, Math.min(textEnd(), window.scrollY + rect.top - $TOP_BAR_PX));
+            else window.scrollTo(0, value >= 1 ? end() : value * textEnd());
           });
-        function report() { place.report(window.scrollY >= max() - 4 || document.documentElement.scrollHeight <= window.innerHeight); }
-        window.addEventListener('load', function() { place.show($startFraction); report(); });
-        window.addEventListener('resize', function() { clearTimeout(timer); place.restore(); });
-        // A swipe up that starts at the end of the chapter turns to the next one; a swipe down
-        // that starts at the top turns back. The page cannot scroll there, so nothing else moves.
-        var sx = 0, sy = 0, st = 0, atEnd = false, atTop = false;
-        document.addEventListener('touchstart', function(e) {
-          sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now();
-          atEnd = window.scrollY >= max() - 4; atTop = window.scrollY <= 4;
-        }, {passive: true});
+        function report() { place.report(window.scrollY >= textEnd() - 4, onTitle()); }
+        $OPENING
+        var glide = next ? ravenGlide(textEnd, end) : null;
+        window.addEventListener('resize', function() { clearTimeout(timer); if (glide) glide.stop(); place.restore(); });
+        // The app turns the chapter when a swipe starts at the end or the top. A swipe to the side turns it from anywhere.
+        var sx = 0, sy = 0, st = 0;
+        document.addEventListener('touchstart', function(e) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now(); }, {passive: true});
         document.addEventListener('touchend', function(e) {
           var dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
           if (Date.now() - st > 700) return;
           if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) { if (dx < 0) Raven.nextChapter(); else Raven.previousChapter(); }
-          else if (Math.abs(dy) > 90 && Math.abs(dy) > 2 * Math.abs(dx)) {
-            if (dy < 0 && atEnd && window.scrollY >= max() - 4) Raven.nextChapter();
-            else if (dy > 0 && atTop && window.scrollY <= 4) Raven.previousChapter();
-          }
         }, {passive: true});
 
         var timer;
@@ -168,7 +214,64 @@ internal object ReaderHtml {
         document.addEventListener('click', function() { Raven.toggleControls(); });
       })();
     """.trimIndent()
-  }
+  }.replace(START, startFraction.toString())
+
+  // Without this the browser drags the whole document along with the finger.
+  private const val PAGED_ROOT = "height: 100% !important; overflow: hidden !important; touch-action: none;"
+
+  private const val START = "RAVEN_START"
+
+  /**
+   * Nobody reads between the text and the title page, so a swipe that ends there glides on to the
+   * side it was moving to, at the speed it had. The browser's own scroll snapping pulled the text
+   * back after every swipe in a long chapter.
+   */
+  private const val GLIDE = """
+    function ravenGlide(textEnd, end) {
+      var root = document.documentElement, touching = false, frame = 0, y = window.scrollY, at = 0, speed = 0;
+      function stop() {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        root.style.removeProperty('overflow-y');
+      }
+      // A spring without a bounce, so the motion has no corner where the finger lets go.
+      function glideTo(target) {
+        var stiffness = 0.011, from = window.scrollY - target, push = speed + stiffness * from, start = performance.now();
+        // A faster start would carry it past the target and back.
+        if (push * from < 0) push = 0;
+        // Ends the browser's own motion from the swipe.
+        root.style.setProperty('overflow-y', 'hidden', 'important');
+        function step(now) {
+          var time = Math.max(0, now - start), left = (from + push * time) * Math.exp(-stiffness * time);
+          if (time > 60 && Math.abs(left) < 0.5) { stop(); window.scrollTo(0, target); return; }
+          window.scrollTo(0, target + left);
+          frame = requestAnimationFrame(step);
+        }
+        frame = requestAnimationFrame(step);
+      }
+      function settle() {
+        var past = window.scrollY - textEnd();
+        if (touching || frame || past < 1 || window.scrollY > end() - 2) return;
+        glideTo(speed < 0 ? textEnd() : end());
+      }
+      function released() { touching = false; requestAnimationFrame(settle); }
+      document.addEventListener('touchstart', function() { touching = true; stop(); }, {passive: true});
+      document.addEventListener('touchend', released, {passive: true});
+      document.addEventListener('touchcancel', released, {passive: true});
+      window.addEventListener('scroll', function() {
+        var now = performance.now();
+        if (!frame && now > at) speed = (window.scrollY - y) / Math.max(8, now - at);
+        y = window.scrollY; at = now;
+        settle();
+      });
+      return { stop: stop };
+    }"""
+
+  /** The app moves a page that is not on screen yet with ravenGo, and asks for its place once it is. */
+  private const val OPENING = """
+        window.ravenGo = function(value) { place.show(value); };
+        window.ravenReport = report;
+        window.addEventListener('load', function() { place.show($START); report(); Raven.onReady(); });"""
 
   /**
    * The place in a chapter is the share of its text before the first line on screen. A share of
@@ -180,7 +283,7 @@ internal object ReaderHtml {
       var nodes = [], starts = [], total = 0, kept = 0;
       var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), node;
       while ((node = walker.nextNode())) {
-        if (!node.nodeValue.trim() || node.parentNode.closest('script,style,#raven-next')) continue;
+        if (!node.nodeValue.trim() || node.parentNode.closest('script,style')) continue;
         nodes.push(node); starts.push(total); total += node.nodeValue.length;
       }
       function rectAt(n, offset) {
@@ -216,7 +319,11 @@ internal object ReaderHtml {
       return {
         show: show,
         restore: function() { show(kept); },
-        report: function(atEnd) { kept = read(); Raven.onPosition(kept, atEnd); }
+        // Only the title page is place 1, so a book closed at the end of the text opens there again.
+        report: function(atEnd, onTitle) {
+          kept = onTitle ? 1 : Math.min(document.getElementById('raven-next') ? 0.9999 : 1, read());
+          Raven.onPosition(kept, atEnd);
+        }
       };
     }
   """.trimIndent()
@@ -261,7 +368,6 @@ internal object ReaderHtml {
         flat = ''; map = [];
         var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), node;
         while ((node = walker.nextNode())) {
-          if (node.parentNode && node.parentNode.closest && node.parentNode.closest('#raven-next')) continue;
           var text = node.nodeValue;
           for (var i = 0; i < text.length; i++) {
             var c = text[i];

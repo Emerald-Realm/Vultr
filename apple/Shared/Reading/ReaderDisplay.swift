@@ -43,15 +43,15 @@ struct ReadingStyle: Equatable, Codable {
 struct ReaderDisplay: View {
     @Binding var style: ReadingStyle
     @Binding var bookOnly: Bool
+    let close: () -> Void
     @State private var more = false
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("Display").font(RavenFont.font(19, .semibold))
                 Spacer()
-                Button("Done") { dismiss() }.buttonStyle(RavenButton(primary: true, compact: true))
+                Button("Done", action: close).buttonStyle(RavenButton(primary: true, compact: true))
             }
             HStack {
                 ForEach(Paper.allCases, id: \.self) { paper in
@@ -108,7 +108,7 @@ struct ReaderDisplay: View {
         .toggleStyle(.switch)
         .frame(width: Self.labelWidth + Self.gap + Self.controlWidth).padding(18)
         // The menu is always as tall as its rows, so nothing scrolls or crops.
-        .fixedSize().ravenPresentation()
+        .fixedSize().controlSize(.large)
     }
 
     private static let labelWidth = 132.0
@@ -207,6 +207,7 @@ struct ChapterText: NSViewRepresentable {
 final class ReaderTextView: NSTextView {
     var ranges: [NSRange] = []
     var passages: [NSRange] = []
+    var marks: [TextMark] = []
     var onSentence: ((Int) -> Void)?
 
     override func mouseDown(with event: NSEvent) {
@@ -264,11 +265,25 @@ final class ReaderScrollView: NSScrollView {
         text.textContainer?.widthTracksTextView = true
         text.textContainer?.heightTracksTextView = false
         let content = NSMutableString(capacity: chapter.text.utf8.count)
+        let source = chapter.text as NSString
+        var cursor = 0
+        var mark = 0
         for paragraph in chapter.paragraphs {
             let start = content.length
             for sentence in SharedCore.sentences(paragraph) {
                 if content.length > start { content.append(" ") }
-                text.ranges.append(NSRange(location: content.length, length: sentence.utf16.count))
+                let shown = NSRange(location: content.length, length: sentence.utf16.count)
+                text.ranges.append(shown)
+                let found = source.range(of: sentence, options: .literal, range: NSRange(location: cursor, length: source.length - cursor))
+                if found.location != NSNotFound {
+                    while mark < chapter.marks.count, chapter.marks[mark].range.upperBound <= found.location { mark += 1 }
+                    for piece in chapter.marks[mark...] {
+                        guard let part = piece.range.intersection(found) else { break }
+                        text.marks.append(TextMark(range: NSRange(location: shown.location + part.location - found.location, length: part.length),
+                                                   style: piece.style))
+                    }
+                    cursor = found.upperBound
+                }
                 content.append(sentence)
             }
             text.passages.append(NSRange(location: start, length: content.length - start))
@@ -351,6 +366,8 @@ final class ReaderScrollView: NSScrollView {
         if let storage = text.textStorage {
             storage.setAttributes([.font: style.font, .foregroundColor: ink, .paragraphStyle: paragraph],
                                   range: NSRange(location: 0, length: storage.length))
+            let fonts = Dictionary(uniqueKeysWithValues: Set(text.marks.map(\.style)).map { ($0, $0.font(from: style.font)) })
+            for mark in text.marks { storage.addAttribute(.font, value: fonts[mark.style] as Any, range: mark.range) }
         }
         if let divider, let nextTitle {
             let centered = NSMutableParagraphStyle()

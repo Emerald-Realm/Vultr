@@ -35,17 +35,17 @@ The Mac reader uses the same Kotlin EPUB chapter assembly and sentence splitting
 
 Raven follows the EPUB navigation document or the book’s NCX table of contents. When neither points to the reading order, it uses repeated top-level headings within a file and otherwise treats each nonempty file as a section.
 
-The arrow menu beside the status filters controls sorting, layout, and column count. Auto adapts to the content width. Choose one through eight columns to set a preferred count. Narrow windows temporarily use fewer columns to keep covers readable. Row always shows one book per line.
+Two buttons beside the status filters open panels inside the window. The arrows sort the library by recent use, date added, title, author or publishing date, in both directions. The grid sets the layout and the column count. Auto adapts to the content width. Choose one through eight columns to set a preferred count. Narrow windows temporarily use fewer columns to keep covers readable. Row always shows one book per line.
 
 Wood Shelf keeps the original cover proportions within the same limits as Android. Settings → Artwork sets how covers look in every layout, folder previews, Book Details, Now Playing and the mini player. Choose Book spine, Disc or Vinyl, or turn off Styled covers for plain images. The Android app has the same section.
 
-Use Make audiobook to select a voice and chapters. Raven writes one local AAC file per chapter and timing data to Application Support. Select Without audio to continue a partial conversion. Double-click a sentence with available audio to listen from there. The reader reflows text without the original document styling.
+Use Make audiobook to select a voice and chapters. The voice list shows your saved voices, or all ten when you saved none. Raven writes one local AAC file per chapter and timing data to Application Support. Select Without audio to continue a partial conversion. Double-click a sentence with available audio to listen from there. The reader reflows the text. It keeps italic, bold and headings from the book, and leaves out the other styling of the document.
 
 ## Offline voices on Apple silicon
 
-Settings → Voices lists the same Phonon and Piper profiles as Android alongside the Mac speech voices. A model download contains one or more profiles. Raven verifies each file against the shared catalog before installing it under Application Support in `Raven/Models`. Once installed, preview and narration run locally. Downloading a model requires a network connection. Phonon uses its native cadence. Speed is adjustable for Piper and Mac voices.
+Settings → Voices offers the same ten voices as Android: five female and five male, American and British. One download of 68 MB holds all of them. You can play the samples before the download, because they are part of the app. Raven makes sure that each file matches the shared catalog, and then installs the files under Application Support in `Raven/Models`. After that, narration works without a connection. Raven deletes the downloads of the voices that earlier versions offered.
 
-Install Xcode, a JDK suitable for Gradle, and the stable Rust toolchain with Cargo. The first Apple silicon build fetches pinned versions of [Phonon](https://github.com/gradium-ai/xn-ptts/tree/c81eca41564989995c2a931c9a778e6dd6b1e66c) and [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.13.8). The helper uses Phonon’s CPU backend to load the original mobile weights. Piper uses ONNX Runtime and the pronunciation data from Android. Builds without Cargo or with `RAVEN_SYSTEM_VOICES_ONLY=1` use Mac voices only. Plain SwiftPM builds omit the helper. Use the packaged app for the full catalog.
+Install Xcode, a JDK suitable for Gradle, and the stable Rust toolchain with Cargo. The first Apple silicon build fetches [the voice engine](https://github.com/gradium-ai/xn-ptts) at the commit in `scripts/build-voices.sh`, the same one as Android. It applies `scripts/phonon-shared-model.patch`, which lets up to four readers share one loaded model. The helper uses the CPU code of the engine, because that code reads the same model files as Android. Builds without Cargo or with `RAVEN_SKIP_VOICES=1` play the samples but cannot make audiobooks. Plain SwiftPM builds omit the helper and the samples. Use the packaged app for the voices.
 
 ## Book details and Now Playing
 
@@ -65,7 +65,7 @@ Select any badge to see how to earn it. Use the arrow keys to browse other badge
 
 ## Apple tests
 
-After building the shared framework, run `swift test` here to check library grouping, saved status, chapter assembly, and local speech output. With all four models installed, run `RAVEN_VOICE_TEST_APP="$PWD/build/Raven.app" swift test` to exercise every profile through the packaged helper.
+After building the shared framework, run `swift test` here to check library grouping, saved status, chapter assembly, text styles, panels, and sorting. After you download the voices, run `RAVEN_VOICE_TEST_APP="$PWD/build/Raven.app" swift test` to test every voice through the packaged helper.
 
 ## Shared Kotlin code
 

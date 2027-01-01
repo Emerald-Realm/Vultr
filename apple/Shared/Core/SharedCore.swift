@@ -115,11 +115,13 @@ private enum PreviewCore {
 
 #if os(macOS)
 extension SharedCore {
-    static func chapters(spine: [String], files: [String: String], tocPaths: [String]) throws -> [Chapter] {
+    static func chapters(spine: [String], files: [String: String], tocPaths: [String], css: String = "") throws -> [Chapter] {
         #if canImport(RavenShared)
+        let sheet = BookCSS(css)
         return try RavenCore.shared.epubChapters(spine: spine, files: files, tocPaths: tocPaths).map {
             try Task.checkCancellation()
-            return Chapter(title: $0.title, text: try DocumentReader.bodyText($0.html))
+            let own = DocumentReader.styleSheets(in: $0.html)
+            return Chapter(title: $0.title, styled: try DocumentReader.body($0.html, css: own.isEmpty ? sheet : BookCSS(css + "\n" + own)))
         }
         #else
         throw DocumentError.missingCore
@@ -138,22 +140,23 @@ extension SharedCore {
 
 #if os(macOS)
 extension SharedCore {
-    static let voicePackages: [VoicePackage] = {
+    /// The one download behind every voice. Nil without the shared library.
+    static let voicePackage: VoicePackage? = {
         #if canImport(RavenShared)
-        let profiles = RavenCore.shared.voiceProfiles
-        return RavenCore.shared.voiceModels.map { model in
-            VoicePackage(id: model.id, name: model.name, licence: model.licence,
-                         files: model.files.map {
-                             VoiceFile(path: $0.path, url: $0.url, bytes: $0.sizeBytes, digest: $0.sha256)
-                         },
-                         voices: profiles.filter { $0.modelId == model.id }.map {
-                             LocalVoice(id: $0.key, speaker: $0.voiceId, name: $0.name,
-                                        accent: $0.accent, gender: $0.gender)
-                         })
-        }
+        let model = RavenCore.shared.voiceModel
+        return VoicePackage(
+            id: model.id,
+            files: model.files.map { VoiceFile(path: $0.path, url: $0.url, bytes: $0.sizeBytes, digest: $0.sha256) },
+            voices: RavenCore.shared.voiceProfiles.map {
+                LocalVoice(id: $0.key, speaker: $0.voiceId, name: $0.name, accent: $0.accent, gender: $0.gender)
+            })
         #else
-        return []
+        return nil
         #endif
     }()
+
+    static var voices: [LocalVoice] { voicePackage?.voices ?? [] }
+
+    static func voice(_ id: String) -> LocalVoice? { voices.first { $0.id == id } }
 }
 #endif

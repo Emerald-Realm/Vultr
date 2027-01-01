@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -144,7 +145,15 @@ private fun Chapters(
       Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { onOpen(index) },
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
+        Text(
+          "${index + 1}",
+          Modifier.widthIn(min = 24.dp),
+          fontSize = 12.sp,
+          fontWeight = FontWeight.SemiBold,
+          color = if (active) RavenTheme.colors.primary else RavenTheme.colors.caption,
+        )
         Text(
           title,
           Modifier.weight(1f),

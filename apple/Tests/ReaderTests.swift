@@ -1,5 +1,4 @@
 import XCTest
-import AVFoundation
 import PDFKit
 import SwiftUI
 import ZIPFoundation
@@ -54,22 +53,6 @@ final class ReaderTests: XCTestCase {
     func testOnlyVisibleBodyIsSpoken() throws {
         let html = "<html><head><title>Skip</title></head><body><style>p{}</style><p>One &amp; two &#x2014; three.</p><script>skip()</script></body></html>"
         XCTAssertEqual(try DocumentReader.bodyText(html), "One & two — three.")
-    }
-}
-
-extension ReaderTests {
-    @MainActor func testLocalSpeechProducesPlayableAudioAndCues() async throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let file = dir.appendingPathComponent("test.m4a")
-        let voice = try XCTUnwrap(AVSpeechSynthesisVoice(language: "en-US"))
-        let sample = String(repeating: "One sentence. Another sentence. ", count: 17)
-        try await SpeechWriter().render(Chapter(title: "Test", text: sample), voice: voice.identifier, rate: 0.5, to: file) { _ in }
-        let audio = try AVAudioPlayer(contentsOf: file)
-        XCTAssertGreaterThan(audio.duration, 0.1)
-        let cues = try JSONDecoder().decode([SpokenLine].self, from: Data(contentsOf: file.appendingPathExtension("json")))
-        XCTAssertEqual(cues.count, SharedCore.isUsingKotlin ? 34 : 1)
-        if SharedCore.isUsingKotlin { XCTAssertGreaterThan(cues.last?.start ?? 0, 0) }
     }
 }
 
@@ -290,5 +273,72 @@ extension ReaderTests {
         try await Task.sleep(for: .seconds(0.2))
         XCTAssertEqual(turns.first, 4)
         window.close()
+    }
+}
+
+extension ReaderTests {
+    private func pieces(_ chapter: Chapter, _ style: TextStyle) -> [String] {
+        chapter.marks.filter { $0.style.contains(style) }.map { (chapter.text as NSString).substring(with: $0.range) }
+    }
+
+    func testItalicsFromTagsClassesAndInlineStyles() throws {
+        let page = """
+        <html><head><style>p.note em { font-style: normal }</style></head><body>
+        <h2>The <em>Heron</em></h2>
+        <p>She read <em>The Long Night</em> twice. <span class="it">Why now?</span> he thought.</p>
+        <p class="letter">A whole letter, <i class="plain">not this</i>.</p>
+        <p>One <span style="font-style: oblique">leaning</span> word and <b>one strong</b>.</p>
+        </body></html>
+        """
+        let css = "@charset 'utf-8'; /* .gone { font-style: italic } */ .it, .letter { font-style: italic } .plain { font-style: normal !important }"
+        let chapters = try readEPUB([
+            "OPS/content.opf": "<package><manifest><item id='s' href='one.xhtml'/><item id='c' href='book.css' media-type='text/css'/></manifest><spine><itemref idref='s'/></spine></package>",
+            "OPS/one.xhtml": page,
+            "OPS/book.css": css
+        ])
+        let chapter = try XCTUnwrap(chapters.first)
+        XCTAssertEqual(pieces(chapter, .italic), ["Heron", "The Long Night", "Why now?", "A whole letter, ", ".", "leaning"])
+        XCTAssertEqual(pieces(chapter, .bold), ["The ", "Heron", "one strong"])
+        XCTAssertFalse(chapter.text.contains("font-style"))
+    }
+
+    func testItalicsInWordAndMarkdown() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let word = dir.appendingPathComponent("fixture.docx")
+        let xml = """
+        <w:document xmlns:w="w"><w:body><w:p><w:r><w:t xml:space="preserve">She read </w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>The Long Night</w:t></w:r>\
+        <w:r><w:rPr><w:i w:val="0"/></w:rPr><w:t>.</w:t></w:r></w:p></w:body></w:document>
+        """
+        let zip = try Archive(url: word, accessMode: .create)
+        try zip.addEntry(with: "word/document.xml", type: .file, uncompressedSize: Int64(xml.utf8.count)) { offset, count in
+            Data(xml.utf8).subdata(in: Int(offset)..<Int(offset) + count)
+        }
+        let markdown = dir.appendingPathComponent("fixture.md")
+        try "She read *The Long Night* and **slept**.".write(to: markdown, atomically: true, encoding: .utf8)
+        for file in [word, markdown] {
+            let chapter = try XCTUnwrap(try DocumentReader.load(LibraryBook(url: file, root: dir, files: [file], isAudio: false)).first)
+            XCTAssertEqual(pieces(chapter, .italic), ["The Long Night"], file.pathExtension)
+        }
+    }
+
+    @MainActor func testReaderShowsItalicsWithASlantedFont() throws {
+        var source = StyledText()
+        source.append("She read ")
+        source.append("The Long Night", .italic)
+        source.append(" twice.\nAnd slept.")
+        let view = ReaderScrollView(chapter: Chapter(title: "One", styled: source), nextTitle: nil, arrival: .saved, positionKey: UUID().uuidString)
+        view.setFrameSize(NSSize(width: 900, height: 600))
+        let storage = try XCTUnwrap(view.text.textStorage)
+        let found = (storage.string as NSString).range(of: "The Long Night")
+        func isSlanted(_ location: Int) -> Bool {
+            (storage.attribute(.font, at: location, effectiveRange: nil) as? NSFont)?.fontDescriptor.symbolicTraits.contains(.italic) == true
+        }
+        for typeface in ["Serif", "Sans", "Monospace"] {
+            view.apply(ReadingStyle(typeface: typeface))
+            XCTAssertTrue(isSlanted(found.location) && isSlanted(found.upperBound - 1), typeface)
+            XCTAssertFalse(isSlanted(found.location - 1) || isSlanted(found.upperBound), typeface)
+        }
     }
 }

@@ -1,10 +1,8 @@
 package voice.features.ebook
 
-import android.annotation.SuppressLint
 import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
-import android.webkit.WebView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Box
@@ -47,26 +45,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.flowOf
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarHostState
 import voice.core.common.rootGraphAs
 import voice.core.data.ebook.ReadingProgress
 import voice.core.data.ebook.SourceDocument
+import voice.core.ui.RavenSnackbarHost
 import voice.core.ui.RavenTheme
 
 @Composable
@@ -110,7 +112,6 @@ internal fun rememberReadingSettings(documentId: String): Pair<SettingsState?, (
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun ReflowableReader(document: SourceDocument) {
   val graph = remember { rootGraphAs<EbookGraph>() }
@@ -120,9 +121,8 @@ private fun ReflowableReader(document: SourceDocument) {
   val scope = rememberCoroutineScope()
   var manifest by remember { mutableStateOf<DocumentManifest?>(null) }
   var book by remember { mutableStateOf<OpenBook?>(null) }
-  // The chapter's file and its text, read from the book off the main thread.
-  var page by remember { mutableStateOf<Pair<String, String>?>(null) }
   var failed by remember { mutableStateOf(false) }
+  var opened by remember { mutableStateOf(false) }
   var showLocation by remember { mutableStateOf(false) }
   var chapterIndex by remember { mutableIntStateOf(-1) }
   var fraction by remember { mutableFloatStateOf(0f) }
@@ -140,9 +140,10 @@ private fun ReflowableReader(document: SourceDocument) {
   // The chapter the audio is being moved to; until the player reports it, the old chapter is ignored.
   var switchingTo by remember { mutableStateOf<Int?>(null) }
   var syncedOnOpen by remember { mutableStateOf(false) }
-  var webView by remember { mutableStateOf<WebView?>(null) }
+  var pager by remember { mutableStateOf<ChapterPager?>(null) }
   var highlighted by remember { mutableStateOf<String?>(null) }
   val snackbar = remember { SnackbarHostState() }
+  val accessibility = LocalAccessibilityManager.current
   val (settingsState, updateSettings) = rememberReadingSettings(document.id)
   val dark = RavenTheme.colors.isDark
   val conversionState by remember(document.id) { converter.state(document.id) }.collectAsState()
@@ -153,21 +154,27 @@ private fun ReflowableReader(document: SourceDocument) {
   val converted = remember(conversionState.milestone, audioBookId) { converter.convertedChapters(document) }
 
   LaunchedEffect(document.id) {
-    repository.closeBook(document.id)
+    Timing.mark("reader.open")
     book = runCatching { repository.openBook(document) }.getOrNull()
     manifest = runCatching { repository.manifest(document) }.getOrNull()
     failed = manifest == null || book == null
+    Timing.mark("reader.book")
     val saved = repository.readingProgress(document.id)
     chapterIndex = (saved?.chapterIndex ?: 0).coerceIn(0, ((manifest?.chapters?.size ?: 1) - 1).coerceAtLeast(0))
     fraction = saved?.chapterFraction ?: 0f
     atEnd = fraction >= 1f
   }
 
-  LaunchedEffect(book, manifest, chapterIndex) {
-    val open = book ?: return@LaunchedEffect
-    val path = manifest?.chapters?.getOrNull(chapterIndex)?.file ?: return@LaunchedEffect
-    val html = withContext(Dispatchers.IO) { runCatching { open.chapterHtml(path) }.getOrNull() }
-    if (html == null) failed = true else page = path to html
+  suspend fun render(
+    index: Int,
+    at: Float,
+    look: ReaderLook,
+  ): ReaderPage? = withContext(Dispatchers.Default) {
+    val open = book ?: return@withContext null
+    val chapters = manifest?.chapters ?: return@withContext null
+    val path = chapters[index].file
+    val text = runCatching { open.chapterHtml(path) }.getOrNull() ?: return@withContext null
+    ReaderPage(BookPageClient.baseUrl(path), ReaderHtml.wrap(text, look.settings, look.dark, at, chapters.getOrNull(index + 1)?.title))
   }
 
   fun save() {
@@ -237,6 +244,7 @@ private fun ReflowableReader(document: SourceDocument) {
     index: Int,
     at: Float,
     byListener: Boolean = true,
+    onScreen: Boolean = false,
   ) {
     val count = manifest?.chapters?.size ?: return
     if (index !in 0 until count) return
@@ -256,7 +264,7 @@ private fun ReflowableReader(document: SourceDocument) {
     chapterIndex = index
     fraction = at
     atEnd = at >= 1f
-    pageRequest++
+    if (!onScreen) pageRequest++
     highlighted = null
     save()
     if (turned && at == 0f) record(ReadingAction.NewChapter)
@@ -269,13 +277,16 @@ private fun ReflowableReader(document: SourceDocument) {
   ) {
     val titles = manifest?.chapters ?: return
     val from = chapterIndex
-    val fromFraction = if (atEnd) 1f else fraction
+    val fromFraction = fraction
     if (index !in titles.indices) return
     record(ReadingAction.Jumped, titles[index].title)
     openChapter(index, at)
     scope.launch {
       snackbar.currentSnackbarData?.dismiss()
-      val result = snackbar.showSnackbar("You were in ${titles[from].title}", actionLabel = "Go back", duration = SnackbarDuration.Long)
+      val time = accessibility?.calculateRecommendedTimeoutMillis(GO_BACK_MS, containsText = true, containsControls = true) ?: GO_BACK_MS
+      val result = withTimeoutOrNull(time) {
+        snackbar.showSnackbar("You were in ${titles[from].title}", actionLabel = "Go back", duration = SnackbarDuration.Indefinite)
+      }
       if (result == SnackbarResult.ActionPerformed) openChapter(from, fromFraction)
     }
   }
@@ -322,7 +333,7 @@ private fun ReflowableReader(document: SourceDocument) {
     if (text != highlighted) {
       highlighted = text
       // The page may still be loading; then nothing is marked and the next tick tries again.
-      webView?.evaluateJavascript("!!(window.ravenHighlight && ravenHighlight(${org.json.JSONObject.quote(text)}))") { marked ->
+      pager?.evaluate(chapterIndex, "!!(window.ravenHighlight && ravenHighlight(${org.json.JSONObject.quote(text)}))") { marked ->
         if (marked != "true" && highlighted == text) highlighted = null
       }
     }
@@ -336,24 +347,48 @@ private fun ReflowableReader(document: SourceDocument) {
   }
 
   val latestOpen by rememberUpdatedState(::openChapter)
-  val latestSave by rememberUpdatedState(::save)
+  val latestPosition by rememberUpdatedState { value: Float, end: Boolean ->
+    fraction = value
+    atEnd = end
+    save()
+  }
   val latestReadFromHere by rememberUpdatedState { text: String ->
     val index = chapterIndex
     val startMs = if (index in converted) ReadAlong.startOf(sentences, text) else null
     startMs?.let { { if (!startAudio(index, it)) convertChapter = index } }
   }
-  val bridge = remember {
-    ReaderBridge(
-      onPosition = { value, end ->
-        fraction = value
-        atEnd = end
-        latestSave()
-      },
-      onNext = { latestOpen(chapterIndex + 1, 0f, true) },
-      onPrevious = { latestOpen(chapterIndex - 1, 1f, true) },
-      onToggle = { controls = !controls },
-      onReadFromHere = { text -> latestReadFromHere(text) },
-    )
+  val latestRender by rememberUpdatedState(::render)
+  val listener = remember {
+    object : ChapterPagerListener {
+      override fun onPosition(
+        fraction: Float,
+        atEnd: Boolean,
+      ) = latestPosition(fraction, atEnd)
+
+      override fun onTurned(
+        chapter: Int,
+        at: Float,
+      ) = latestOpen(chapter, at, true, true)
+
+      override fun onNext() = latestOpen(chapterIndex + 1, 0f, true, false)
+
+      override fun onPrevious() = latestOpen(chapterIndex - 1, 1f, true, false)
+
+      override fun onToggle() {
+        controls = !controls
+      }
+
+      override fun onReadFromHere(text: String) = latestReadFromHere(text)
+
+      override fun onShown() {
+        highlighted = null
+        opened = true
+      }
+
+      override fun onFailed() {
+        failed = true
+      }
+    }
   }
 
   val chapters = manifest?.chapters
@@ -375,38 +410,34 @@ private fun ReflowableReader(document: SourceDocument) {
         )
         TextButton(onClick = { showLocation = true }) { Text("View location") }
       }
-      chapters == null || settings == null || chapterIndex < 0 || page?.first != chapters[chapterIndex].file -> Unit
+      chapters == null || settings == null || chapterIndex < 0 -> Unit
       else -> {
-        val (path, text) = checkNotNull(page)
-        val nextTitle = chapters.getOrNull(chapterIndex + 1)?.title
+        val look = ReaderLook(settings.pageLook(), dark)
         AndroidView(
           // The player bar stays on screen, so the page ends above it.
-          modifier = Modifier.fillMaxSize().padding(bottom = if (barMode != null) PLAYER_BAR_HEIGHT else 0.dp),
+          modifier = Modifier.fillMaxSize().padding(bottom = if (barMode != null) PLAYER_BAR_HEIGHT else 0.dp).clipToBounds(),
           factory = { context ->
-            WebView(context).apply {
-              this.settings.javaScriptEnabled = true
-              this.settings.allowFileAccess = false
-              this.settings.blockNetworkLoads = true
-              // Paint the reader's own background before the page loads, instead of white.
-              setBackgroundColor(android.graphics.Color.TRANSPARENT)
-              addJavascriptInterface(bridge, "Raven")
-              book?.let { webViewClient = BookPageClient(it) }
-              webView = this
-            }
+            ChapterPager(
+              context = context,
+              scope = scope,
+              client = BookPageClient(checkNotNull(book)),
+              chapterCount = chapters.size,
+              render = { index, at, chapterLook -> latestRender(index, at, chapterLook) },
+              listener = listener,
+            ).also { pager = it }
           },
-          update = { view ->
-            val look = settings.pageLook()
-            val key = "$path|$look|$dark|$pageRequest|$nextTitle"
-            if (view.tag != key) {
-              view.tag = key
-              highlighted = null
-              val html = ReaderHtml.wrap(text, look, dark, Snapshot.withoutReadObservation { fraction }, nextTitle)
-              view.loadDataWithBaseURL(BookPageClient.baseUrl(path), html, "text/html", "utf-8", null)
-            }
+          onRelease = {
+            pager = null
+            it.release()
+          },
+          update = {
+            // A new font or theme keeps the place, so the place itself is not a reason to update.
+            it.show(PagerPlace(chapterIndex, Snapshot.withoutReadObservation { fraction }, look, pageRequest))
           },
         )
       }
     }
+    if (!opened && !failed) SlowOpening(Modifier.align(Alignment.Center))
     if (showLocation) EbookFileLocationDialog(document, onDismiss = { showLocation = false })
     if (controls && chapters != null && chapterIndex >= 0) {
       Surface(Modifier.fillMaxWidth().align(Alignment.TopCenter), color = RavenTheme.colors.bgMain) {
@@ -429,15 +460,7 @@ private fun ReflowableReader(document: SourceDocument) {
       }
     }
     Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
-      SnackbarHost(snackbar) {
-        Snackbar(
-          it,
-          shape = RoundedCornerShape(12.dp),
-          containerColor = RavenTheme.colors.title,
-          contentColor = RavenTheme.colors.bgMain,
-          actionColor = RavenTheme.colors.primary,
-        )
-      }
+      RavenSnackbarHost(snackbar)
       if (controls && chapters != null && chapterIndex >= 0) {
         Surface(Modifier.fillMaxWidth(), color = RavenTheme.colors.bgMain) {
           Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -537,7 +560,19 @@ private fun ReflowableReader(document: SourceDocument) {
   }
 }
 
+/** A book opens in a moment. Only a slow one, for example from cloud storage, shows that it is on its way. */
+@Composable
+private fun SlowOpening(modifier: Modifier) {
+  var slow by remember { mutableStateOf(false) }
+  LaunchedEffect(Unit) {
+    delay(500)
+    slow = true
+  }
+  if (slow) CircularProgressIndicator(modifier.size(28.dp), color = RavenTheme.colors.primary, strokeWidth = 3.dp)
+}
+
 private val PLAYER_BAR_HEIGHT = 84.dp
+private const val GO_BACK_MS = 5_000L
 
 /** The chapter number in an audio file name such as "004 Chapter 4.m4a", counted from 0. */
 private fun spokenChapterIndex(id: ChapterId): Int? =
@@ -640,6 +675,7 @@ internal class ReaderBridge(
   private val onToggle: () -> Unit,
   private val onReadFromHere: (String) -> (() -> Unit)? = { null },
   private val onPage: (Int) -> Unit = {},
+  private val onReady: () -> Unit = {},
 ) {
   private val main = Handler(Looper.getMainLooper())
 
@@ -655,6 +691,12 @@ internal class ReaderBridge(
   @JavascriptInterface
   fun onPage(index: Int) {
     main.post { onPage.invoke(index) }
+  }
+
+  /** The page is laid out and shows its place. */
+  @JavascriptInterface
+  fun onReady() {
+    main.post { onReady.invoke() }
   }
 
   @JavascriptInterface

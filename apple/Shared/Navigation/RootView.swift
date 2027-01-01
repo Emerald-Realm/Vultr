@@ -10,9 +10,7 @@ struct RootView: View {
     #endif
 
     var body: some View {
-        Group {
-            layout
-        }
+        layout.panelHost()
         .task(id: ScanRequest(folders: model.folders, formats: formats)) { await model.refresh() }
         .alert("Raven", isPresented: Binding(
             get: { model.errorMessage != nil || model.player.errorMessage != nil },

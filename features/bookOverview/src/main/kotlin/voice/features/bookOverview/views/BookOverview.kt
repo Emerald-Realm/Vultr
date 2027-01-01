@@ -17,7 +17,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import voice.core.ui.RavenSheet
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -335,7 +334,7 @@ internal fun BookOverview(
     Scaffold(
         containerColor = RavenTheme.colors.bgMain,
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { voice.core.ui.RavenSnackbarHost(snackbarHostState) },
         topBar = {
             if (viewState.interfacePreferences.mode == voice.core.data.InterfaceMode.DEFAULT && !viewState.searchActive) {
                 DefaultLibraryHeader(viewState.interfacePreferences, onSortChange, onProfileClick)

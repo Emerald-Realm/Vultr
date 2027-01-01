@@ -57,7 +57,7 @@ class ModelInstaller(
     .build()
   private val jobs = mutableMapOf<String, Job>()
   /** The voices and the model for live captions. */
-  private val packages: List<ModelPackage> = VoiceCatalog.models + CaptionModel
+  private val packages: List<ModelPackage> = listOf(VoiceModel, CaptionModel)
   private val _states = MutableStateFlow(packages.associate { it.id to initialState(it) })
   val states: StateFlow<Map<String, ModelState>> = _states.asStateFlow()
 
@@ -66,7 +66,7 @@ class ModelInstaller(
   }
 
   /**
-   * Deletes models Raven no longer offers, such as the old Kokoro download. It also tops up
+   * Deletes models Raven no longer offers, such as the old Kokoro and Piper downloads. It also tops up
    * an installed model whose voice list grew: only the missing voice files download.
    */
   private fun tidyUp() {
@@ -84,7 +84,7 @@ class ModelInstaller(
 
   fun modelDir(modelId: String): File = File(context.filesDir, "tts-models/$modelId")
 
-  fun isInstalled(modelId: String): Boolean = modelId == VoiceCatalog.SYSTEM || File(modelDir(modelId), MARKER).exists()
+  fun isInstalled(modelId: String): Boolean = File(modelDir(modelId), MARKER).exists()
 
   fun freeBytes(): Long = context.filesDir.usableSpace
 
@@ -97,7 +97,7 @@ class ModelInstaller(
       set(model.id, ModelState.Downloading(downloadedBytes(model), total))
       try {
         require(freeBytes() > total - downloadedBytes(model) + model.installedSizeBytes / 4) {
-          "Not enough free storage for ${model.name}."
+          "Not enough free storage for ${model.name.lowercase()}."
         }
         for (file in model.files) {
           val target = File(dir, file.path)
